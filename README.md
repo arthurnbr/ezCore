@@ -4,7 +4,10 @@ Compagnon MeshCore ultra-compact en **disque Ø48 mm** (type AirTag) autour du
 **Seeed XIAO nRF52840** + module LoRa **Wio-SX1262** (EU868) : appairage BLE sans
 code, mise à jour OTA par application, **antenne NFC ronde intégrée**, **LED
 bi-couleur** de retour utilisateur, **port de charge/flash magnétique 4 points**
-(pogo), et batterie **1050 mAh** au dos du boîtier.
+(pogo), et batterie LiPo **702030 400 mAh** au dos du boîtier.
+
+> Composants achetés (2026-12) : voir `docs/bom_sourcing.md` §7. Le PCB et la
+> coque doivent être repris autour de la pile 702030 et du pogo AliExpress.
 
 > État : schéma ERC 0/0, PCB placée UX + routée (Freerouting). Quelques points DRC
 > à finir dans KiCad. Tout est reproductible via `hardware/tools/`.
@@ -37,8 +40,9 @@ Placement pensé usage, carte propre et symétrique :
   **et** série USB par le même connecteur magnétique, sans ouvrir le boîtier.
 - **USB-C du XIAO non exposé** ; peut être **dessoudé** pour gagner de la place
   (le pogo fournit VBUS + D+/D− → le bootloader UF2 et l'OTA marchent quand même).
-- **Batterie LPR604543** ronde Ø45 × 6 mm, 1050 mAh, PCM (keep-out circulaire sous
-  la PCB).
+- **Batterie 702030** (7 × 20 × 30 mm, 400 mAh, PCM) achetée en remplacement de la
+  LPR604543 ronde, qui ne tenait pas dans le boîtier. JST-PH 2,0 coupé, fils
+  soudés sur des pastilles `BAT+`/`BAT−`.
 - **Bobine NFC ronde** (Ø28, net-tie) centrée sous le XIAO.
 - **Pas de pull-up SPI** : confirmé par le schéma Seeed de la carte d'extension
   (ses 3 résistances servent au connecteur 30-pin, à la LED et au bouton — pas au

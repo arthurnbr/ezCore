@@ -1,4 +1,4 @@
-# MeshTag — Sourcing BOM (prototypes FR/EU, relevé du 2026-11-13)
+# MeshTag — Sourcing BOM (prototypes FR/EU, relevé du 2026-11-13 ; achats finaux en §7)
 
 Les prix et URL ci-dessous viennent de pages consultées le 2026-11-13, ou d'extraits de résultats de recherche quand c'est indiqué. Tout ce qui n'a pas été vérifié directement est marqué **[NON VÉRIFIÉ]**. Pour la conversion, j'ai pris **1 USD ≈ 0,86 €** **[NON VÉRIFIÉ]** : c'est une hypothèse, pas un taux relevé.
 
@@ -100,3 +100,10 @@ En prenant le XIAO chez Seeed (9,90 $ ≈ 8,51 €) au lieu de Gotronic, on éco
 4. **Wio-SX1262-N (113991436)** : variante sans IPEX, RF sur broche CMS, même prix. À retenir seulement si on route la RF sur le PCB vers un connecteur U.FL ; avec AE1 câblée, garder le 114993390.
 5. **Batterie** : le chargeur BQ25101 du XIAO charge en 50 ou 100 mA, ce qui reste ≤ 0,5C pour 250 mAh et convient. Penser à couper le JST-PH et à souder les fils sur les pastilles BAT+/− du XIAO ou du PCB.
 6. **Accès aux pages** : Mouser (anti-bot) et Farnell (HTTP 403) ont bloqué les lectures directes. Leurs prix proviennent uniquement d'extraits de recherche. Kubii, Akkuplus et Conrad n'ont rien donné d'exploitable.
+
+## 7. Achats AliExpress (2026-12) : composants retenus
+
+| Rôle | Article | Lien | Conséquence PCB / coque |
+|---|---|---|---|
+| **BT1** batterie | LiPo **702030**, 3,7 V, **400 mAh**, PCM (surcharge, décharge profonde, surintensité, court-circuit), JST-PH 2,0 | https://www.aliexpress.com/item/1005011730327449.html | Logement 31 × 21 mm, épaisseur pile 7 mm (+1 mm vs 603030 prévue). Couper le JST-PH et souder sur pastilles `BAT+`/`BAT−`. Charge BQ25101 à 100 mA = 0,25C, OK. |
+| **J5** pogo magnétique | Kit connecteurs magnétiques pogo pin (annonce multi-variantes : 2/3/4/5 pôles, pas 2,50 ou 2,80 mm), réceptacle + fiche | https://fr.aliexpress.com/item/1005005605267060.html | **Variante commandée à confirmer** (il faut 4 pôles). Empreinte et ouverture de coque à refaire d'après la pièce reçue ; `YZT0675` / C5126846 n'est plus la référence. Soudure à la main. |
