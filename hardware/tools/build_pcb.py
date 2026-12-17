@@ -1,266 +1,284 @@
 #!/usr/bin/env python3
-"""Generate ezCore V2 (circular, home-etch) MeshTag.kicad_pcb from the netlist +
-local footprints.
+"""Build the MeshTag board from the netlist + local footprints.
 
-Plain round board Ø48 mm. XIAO in the centre, Wio-SX1262 at the bottom edge (IPEX
-toward the rim, LoRa FPC wraps the inner wall), round NFC coil under the XIAO,
-pogo-4P + button + slide switch + battery pads on the back. The attachment point
-(keychain) is handled by the enclosure, not the PCB.
+Flat layout: the LiPo 702030 sits BESIDE the board (below it in Y), not under it, so
+the device is as thin as the tallest stack (XIAO 3.27 + PCB 1.0 + pogo 4.0).
+Front: a strip along the top edge for the pogo tails, the ESD chip and the LED
+resistors; below it Wio-SX1262 | XIAO turned 90 deg (BLE antenna on the right edge).
+Slide switch SW3 under the Wio, actuator inside the board outline: a test / storage
+cut-off reachable only with the box open (on/off in use = long press on SW1,
+MeshCore System OFF). Back, on the vertical axis of the device: pogo J5
+horizontal along the top edge, then button SW1 between the red/green LEDs at
+mid-height of the whole device (board + battery). The battery is pushed left so the
+box keeps a free bottom-right corner for a keyring / carabiner hole, opposite the
+pogo. Board 36 x 24 mm, JLC 2-layer rules.
 
-Pipeline: `build_pcb.py` places parts, draws the round outline, writes the
-NFC-coil keep-out and the GND-net code; `route_pcb.sh` then autoroutes and calls
-`build_pcb.py finalize` to add the BLE/GND zones and fill.
+    build_pcb.py           place parts, outline, rule areas, net classes -> MeshTag.kicad_pcb
+    build_pcb.py finalize  (after routing) GND pours on both layers, fill
+
+Coordinates are board-centre relative, mm, +x right, +y down, seen from the front.
+Each part is placed by the centre of its pads + courtyard box.
 """
-import pcbnew, re, os, sys, math
+import json
+import math
+import os
+import re
+import sys
+
+import pcbnew
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PRETTY = os.path.join(ROOT, "lib", "MeshTag.pretty")
 NET = os.path.join(ROOT, "MeshTag.net")
 OUT = os.path.join(ROOT, "MeshTag.kicad_pcb")
+PRO = os.path.join(ROOT, "MeshTag.kicad_pro")
+
+W, H, CORNER = 36.0, 24.0, 1.0
+CX, CY = 130.0, 110.0          # board centre in the KiCad workspace
+THICKNESS = 1.0
+
+# LiPo 702030 (30 x 20 x 7) beside the board, 1 mm gap, z -3 .. +4 (board = z 0 .. 1):
+# bottom face level with the pogo face, top face below the XIAO top. Flush left: the
+# 6 mm left free on the right of the battery hold the keyring hole of the box.
+BATTERY = (-W / 2, H / 2 + 1.0, -W / 2 + 30.0, H / 2 + 21.0)
+BATTERY_Z0 = -3.0
+BLE_KEEPOUT = (14.8, 0.8, W / 2, 7.3)      # antenna chip at x 15.7..17.5, y 2.3..5.8, right edge
+
+EDGE_KEEPOUT = 0.35
+POWER_NETS = ("GND", "+3V3", "VBATT", "BAT_N", "VBUS")
+
+# ref: (cx, cy, rotation_deg, back_side)
+PLACE = {
+    # front, top strip (y -12 .. -7.3): LED resistors | pogo tails x -4.6 .. 4.6 | ESD, 3V3 caps
+    "R1": (-14.0, -9.6, 90, False), "R2": (-12.2, -9.6, 90, False),
+    "U3": (7.0, -9.6, 0, False),        # USB ESD, next to the pogo tails
+    "C1": (10.0, -9.6, 90, False), "C2": (11.5, -9.6, 90, False),   # 3V3
+    # front: Wio left | XIAO right (USB end left, antenna end on the right edge)
+    "U2": (-11.57, -0.67, 0, False),
+    "U1": (7.115, 2.19, 90, False),
+    "TP5": (-4.45, 0.6, 0, False), "TP6": (-4.45, 2.6, 0, False),   # USB D+/D- fly wires, next to the USB end
+    "C5": (-4.45, 4.85, 90, False),     # Wio VCC, in the Wio-XIAO gap
+    # battery cut-off, hidden in the box: actuator tip 0.5 inside the bottom edge
+    "SW3": (-9.0, 8.8, 0, False),
+    # back, on the device's vertical axis
+    "J5": (0.0, -9.5, 0, True),         # magnetic pogo, horizontal, top edge
+    "SW1": (0.0, 10.0, 180, True),        # user button, mid-height of the device; SH lug inward
+    "D1": (-4.3, 10.0, 0, True), "D2": (4.3, 10.0, 0, True),        # red / green LED around it
+    "TP1": (-14.0, 0.0, 0, True), "TP2": (-12.0, 0.0, 0, True),     # RST, SWDIO
+    "TP3": (-10.0, 0.0, 0, True), "TP4": (-8.0, 0.0, 0, True),      # SWCLK, GND
+    "BT1": (-14.6, 10.3, 0, True),      # battery wire pads, above the battery leads
+}
 
 MM = pcbnew.FromMM
-def VM(x, y): return pcbnew.VECTOR2I(MM(x), MM(y))
-
-# ---- round board ----
-DIA = 48.0                 # board diameter
-R = DIA / 2.0              # radius
-CX, CY = 130.0, 110.0      # board centre in workspace
 
 
-# ---- component -> footprint ----
-REFFP = {
-    "U1": "XIAO-nRF52840-SMD", "U2": "Wio-SX1262-Module", "AE1": "NFC_Coil_Round",
-    "C1": "C_0402_1005Metric", "C2": "C_0402_1005Metric", "C5": "C_0402_1005Metric",
-    "C3": "C_0402_1005Metric", "C4": "C_0402_1005Metric",
-    "SW1": "SW_Push_1P1T-SH_NO_CK_KMR2xxG", "SW3": "SW_SPDT_PCM12", "BT1": "Batt_WirePads_2x",
-    "J5": "MagPogo_4P_P2.50mm_YZT0675",
-    "D1": "LED_0402_Red_XL-1005SURC", "D2": "LED_0402_Green_XL-1005UGC",
-    "R1": "R_0402", "R2": "R_0402",
-    "TP1": "TestPoint_Pad_1.0x1.0mm", "TP2": "TestPoint_Pad_1.0x1.0mm",
-    "TP3": "TestPoint_Pad_1.0x1.0mm", "TP4": "TestPoint_Pad_1.0x1.0mm",
-    "TP5": "TestPoint_Pad_1.0x1.0mm", "TP6": "TestPoint_Pad_1.0x1.0mm",
-}
-# UX-first placement, all on the FRONT face. Pogo at the TOP, button + bicolour LED
-# on the LEFT (90° from the pogo), SWD/test pads near the button (lower-left),
-# ON/OFF slide switch on the RIGHT, XIAO + NFC coil centred, Wio just below. The
-# keychain notch is at the BOTTOM of the outline (opposite the pogo); the battery
-# (Ø45 + ferrite) sits behind the board.
-# Placement by body centre, board-centre-relative mm: (dx, dy, rot, back_side).
-# +x right, +y down. Centre of board is (0,0).
-PLACE = {
-    "U1":  (0, -2, 0, False),         # XIAO, centre (nudged up to free the bottom)
-    "AE1": (0, -2, 60, False),        # NFC coil under the XIAO (feed -> NFC pads)
-    "U2":  (0, 13, 0, False),         # Wio-SX1262 below the XIAO
-    "C5": (14, 13, 0, False),         # Wio VCC decoupling
-    "C1": (-12, 10, 0, False), "C2": (12, 10, 0, False),   # 3V3 decoupling
-    "C3": (-11, 14, 0, False),  "C4": (11, 14, 0, False),      # NFC tuning
-    "J5":  (0, -20, 0, False),        # POGO charge/USB pads, top
-    "BT1": (0, -14.5, 0, False),      # LiPo wire pads (battery body is behind)
-    "SW1": (-19, -2, 0, False),       # user BUTTON, far left (90° from pogo)
-    "D1":  (-14.5, -5, 0, False), "D2": (-14.5, -8, 0, False),   # bicolour LED (R/G)
-    "R1":  (-18.5, -5, 0, False), "R2": (-18.5, -8, 0, False),   # LED series resistors
-    "TP1": (-20, 3, 0, False), "TP2": (-20, 6, 0, False),       # SWD/RST test pads,
-    "TP3": (-18, 9, 0, False), "TP4": (-15, 11, 0, False),    #   near the button
-    "TP5": (-6, -18, 0, False), "TP6": (6, -18, 0, False),      # USB D+/D- (by pogo)
-    "SW3": (19, -2, 90, False),       # ON/OFF slide switch, right
-}
+def V(x, y):
+    return pcbnew.VECTOR2I(MM(CX + x), MM(CY + y))
 
 
-def body_offset(mod):
-    """Centroid of the footprint copper bounding box (pads + graphic copper)."""
+def parse_netlist(path):
+    """KiCad 10 S-expression netlist ->
+    ({ref: {footprint, value, uuid, fields}}, {(ref, pin): net})."""
+    txt = open(path).read()
+    comps = {}
+    for blk in re.split(r"\n\t\t\(comp\n", txt[txt.find("(components"):txt.find("(libparts")])[1:]:
+        ref = re.search(r'\(ref "([^"]+)"\)', blk).group(1)
+        comps[ref] = {
+            "footprint": re.search(r'\(footprint "([^"]*)"\)', blk).group(1),
+            "value": re.search(r'\(value "([^"]*)"\)', blk).group(1),
+            "uuid": re.findall(r'\(tstamps "([0-9a-f-]{36})"\)', blk)[0],
+            "fields": {k: v for k, v in re.findall(r'\(property\s+\(name "([^"]+)"\)\s+\(value "([^"]*)"\)', blk)
+                       if k != "Sheetname"},
+        }
+    node2net = {}
+    nets = txt[txt.find("(nets"):]
+    for blk in re.split(r"\n\t\t\(net\s", nets)[1:]:
+        name = re.search(r'\(name "([^"]*)"\)', blk).group(1)
+        for ref, pin in re.findall(r'\(ref "([^"]+)"\)\s+\(pin "([^"]+)"\)', blk):
+            node2net[(ref, pin)] = name
+    return comps, node2net
+
+
+def bbox_mm(mod):
+    """Pads + courtyard box of a placed footprint, absolute mm."""
     xs, ys = [], []
     for pad in mod.Pads():
         bb = pad.GetBoundingBox()
-        xs += [pcbnew.ToMM(bb.GetLeft()), pcbnew.ToMM(bb.GetRight())]
-        ys += [pcbnew.ToMM(bb.GetTop()), pcbnew.ToMM(bb.GetBottom())]
+        xs += [bb.GetLeft(), bb.GetRight()]
+        ys += [bb.GetTop(), bb.GetBottom()]
     for g in mod.GraphicalItems():
-        if g.GetLayerName() in ("F.Cu", "B.Cu"):
+        if g.GetLayer() in (pcbnew.F_CrtYd, pcbnew.B_CrtYd):
             bb = g.GetBoundingBox()
-            xs += [pcbnew.ToMM(bb.GetLeft()), pcbnew.ToMM(bb.GetRight())]
-            ys += [pcbnew.ToMM(bb.GetTop()), pcbnew.ToMM(bb.GetBottom())]
-    ox = pcbnew.ToMM(mod.GetPosition().x)
-    oy = pcbnew.ToMM(mod.GetPosition().y)
-    return (min(xs) + max(xs)) / 2 - ox, (min(ys) + max(ys)) / 2 - oy
+            xs += [bb.GetLeft(), bb.GetRight()]
+            ys += [bb.GetTop(), bb.GetBottom()]
+    return [pcbnew.ToMM(v) for v in (min(xs), min(ys), max(xs), max(ys))]
 
 
-def parse_nodes(path):
-    txt = open(path).read()
-    node2net = {}
-    for nm, body in re.findall(
-        r'\(net \(code[^)]*\) \(name "([^"]+)"\)(.*?)(?=\(net |\s*\)\s*\Z)', txt, re.S):
-        for ref, pin in re.findall(r'\(node \(ref "([^"]+)"\) \(pin "([^"]+)"', body):
-            node2net[(ref, pin)] = nm
-    return node2net
+def place(mod, cx, cy, rot, back):
+    mod.SetPosition(V(0, 0))
+    if back:
+        mod.Flip(mod.GetPosition(), pcbnew.FLIP_DIRECTION_TOP_BOTTOM)
+    mod.SetOrientationDegrees(rot)
+    x0, y0, x1, y1 = bbox_mm(mod)
+    dx = CX + cx - (x0 + x1) / 2
+    dy = CY + cy - (y0 + y1) / 2
+    p = mod.GetPosition()
+    mod.SetPosition(pcbnew.VECTOR2I(p.x + MM(dx), p.y + MM(dy)))
 
 
-def main():
-    node2net = parse_nodes(NET)
+def draw_outline(board):
+    x0, y0, x1, y1, r = -W / 2, -H / 2, W / 2, H / 2, CORNER
+
+    def seg(a, b):
+        s = pcbnew.PCB_SHAPE(board)
+        s.SetShape(pcbnew.SHAPE_T_SEGMENT)
+        s.SetStart(V(*a)); s.SetEnd(V(*b))
+        s.SetLayer(pcbnew.Edge_Cuts); s.SetWidth(MM(0.1)); board.Add(s)
+
+    def arc(c, a0):
+        s = pcbnew.PCB_SHAPE(board)
+        s.SetShape(pcbnew.SHAPE_T_ARC)
+        pts = [(c[0] + r * math.cos(math.radians(a)), c[1] + r * math.sin(math.radians(a)))
+               for a in (a0, a0 + 45, a0 + 90)]
+        s.SetArcGeometry(V(*pts[0]), V(*pts[1]), V(*pts[2]))
+        s.SetLayer(pcbnew.Edge_Cuts); s.SetWidth(MM(0.1)); board.Add(s)
+
+    seg((x0 + r, y0), (x1 - r, y0)); seg((x1, y0 + r), (x1, y1 - r))
+    seg((x1 - r, y1), (x0 + r, y1)); seg((x0, y1 - r), (x0, y0 + r))
+    arc((x1 - r, y0 + r), 270); arc((x1 - r, y1 - r), 0)
+    arc((x0 + r, y1 - r), 90); arc((x0 + r, y0 + r), 180)
+
+
+def rect_outline(zone, box):
+    x0, y0, x1, y1 = box
+    o = zone.Outline()
+    o.NewOutline()
+    for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1)):
+        o.Append(MM(CX + x), MM(CY + y))
+
+
+def rule_area(board, name, box, layers, copper=False, footprints=False, pads=True):
+    z = pcbnew.ZONE(board)
+    z.SetIsRuleArea(True)
+    z.SetZoneName(name)
+    ls = pcbnew.LSET()
+    for l in layers:
+        ls.AddLayer(l)
+    z.SetLayerSet(ls)
+    z.SetDoNotAllowZoneFills(not copper)
+    z.SetDoNotAllowTracks(not copper)
+    z.SetDoNotAllowVias(not copper)
+    z.SetDoNotAllowPads(not pads)
+    z.SetDoNotAllowFootprints(not footprints)
+    rect_outline(z, box)
+    board.Add(z)
+
+
+def write_rules():
+    """JLC 2-layer rules + Power net class, stored in the project file."""
+    pro = json.load(open(PRO))
+    rules = pro["board"]["design_settings"]["rules"]
+    rules.update({"min_clearance": 0.15, "min_track_width": 0.127, "min_via_diameter": 0.45,
+                  "min_through_hole_diameter": 0.3, "min_via_annular_width": 0.1,
+                  "min_copper_edge_clearance": 0.3, "min_hole_clearance": 0.2,
+                  "min_hole_to_hole": 0.25})
+    pro["board"]["design_settings"]["track_widths"] = [0.0, 0.2, 0.35]
+    pro["board"]["design_settings"]["via_dimensions"] = [{"diameter": 0.0, "drill": 0.0},
+                                                         {"diameter": 0.6, "drill": 0.3}]
+    ns = pro["net_settings"]
+    default = dict(ns["classes"][0], name="Default", clearance=0.15, track_width=0.2,
+                   via_diameter=0.6, via_drill=0.3)
+    power = dict(default, name="Power", track_width=0.35, priority=0)
+    ns["classes"] = [default, power]
+    ns["netclass_patterns"] = [{"netclass": "Power", "pattern": n} for n in POWER_NETS]
+    json.dump(pro, open(PRO, "w"), indent=2)
+
+
+def build():
+    write_rules()
+    comps, node2net = parse_netlist(NET)
     board = pcbnew.BOARD()
+    ds = board.GetDesignSettings()
+    ds.SetBoardThickness(MM(THICKNESS))
+    ds.m_TentViasFront = ds.m_TentViasBack = True   # vias run under the XIAO and the battery
     nets = {}
-    def getnet(name):
+
+    def net(name):
         if name not in nets:
             n = pcbnew.NETINFO_ITEM(board, name)
             board.Add(n)
             nets[name] = n
         return nets[name]
 
-    for ref, fp in REFFP.items():
-        mod = pcbnew.FootprintLoad(PRETTY, fp)
+    missing = set(comps) - set(PLACE)
+    if missing:
+        sys.exit("no placement for %s" % sorted(missing))
+    for ref, c in sorted(comps.items()):
+        lib, name = c["footprint"].split(":")
+        mod = pcbnew.FootprintLoad(PRETTY, name)
         if mod is None:
-            sys.exit("cannot load footprint %s" % fp)
+            sys.exit("cannot load footprint %s" % c["footprint"])
+        mod.SetFPID(pcbnew.LIB_ID(lib, name))
         mod.SetReference(ref)
-        dx, dy, rot, flip = PLACE[ref]
+        mod.SetValue(c["value"])
+        mod.SetExcludedFromBOM(False)                      # every symbol is in the BOM
+        for k, v in dict({"Datasheet": "", "Description": ""}, **c["fields"]).items():
+            mod.SetField(k, v)
+            mod.GetField(k).SetVisible(False)
+        mod.SetPath(pcbnew.KIID_PATH("/" + c["uuid"]))     # keeps "Update PCB from schematic" linked
+        mod.Reference().SetVisible(False)                  # too dense for silk designators
         board.Add(mod)
-        bx, by = body_offset(mod)
-        if flip:
-            bx = -bx
-        r = math.radians(rot)
-        ox = bx * math.cos(r) - by * math.sin(r)
-        oy = bx * math.sin(r) + by * math.cos(r)
-        mod.SetPosition(VM(CX + dx - ox, CY + dy - oy))
-        if flip:
-            mod.Flip(mod.GetPosition(), True)
-        mod.SetOrientationDegrees(rot)
+        place(mod, *PLACE[ref])
         for pad in mod.Pads():
             key = (ref, pad.GetNumber())
             if key in node2net:
-                pad.SetNet(getnet(node2net[key]))
+                pad.SetNet(net(node2net[key]))
+
+    # Battery body as a 3D model on BT1 (wire pads), so the STEP export used for the
+    # enclosure contains it: in BATTERY beside the board, PCM end towards the board.
+    bt1 = board.FindFootprintByReference("BT1")
+    m = pcbnew.FP_3DMODEL()
+    m.m_Filename = "${KIPRJMOD}/lib/3dmodels/LiPo_702030.step"
+    p = bt1.GetPosition()
+    m.m_Offset.x = (BATTERY[0] + BATTERY[2]) / 2 - (pcbnew.ToMM(p.x) - CX)
+    m.m_Offset.y = (BATTERY[1] + BATTERY[3]) / 2 - (pcbnew.ToMM(p.y) - CY)
+    m.m_Offset.z = -(BATTERY_Z0 + 7.0)     # back-side model: +z points away from the board
+    m.m_Rotation.z = 270                    # long side along X, PCM end + leads on the left
+    bt1.Models().push_back(m)
 
     draw_outline(board)
-    board.GetDesignSettings().SetBoardThickness(MM(1.0))
-
-    gnd_code = getnet("GND").GetNetCode()
+    both = (pcbnew.F_Cu, pcbnew.B_Cu)
+    rule_area(board, "BLE_ANTENNA", BLE_KEEPOUT, both, footprints=True)
+    # Track/via keep-out along the edges: the autorouter only knows the copper
+    # clearance (0.15), the fab needs 0.3 to the board edge.
+    e = EDGE_KEEPOUT
+    for i, box in enumerate(((-W / 2, -H / 2, W / 2, -H / 2 + e), (-W / 2, H / 2 - e, W / 2, H / 2),
+                             (-W / 2, -H / 2, -W / 2 + e, H / 2), (W / 2 - e, -H / 2, W / 2, H / 2))):
+        rule_area(board, "EDGE_%d" % i, box, both, footprints=True, pads=True)
     board.Save(OUT)
-
-    # NFC-coil keep-out BEFORE routing (keeps tracks/pour off the coil copper).
-    with open(OUT) as fh:
-        txt = fh.read()
-    idx = txt.rstrip().rfind(")")
-    txt = txt[:idx] + coil_keepout() + ")\n"
-    with open(OUT, "w") as fh:
-        fh.write(txt)
-    with open(OUT.replace(".kicad_pcb", ".zoneinfo"), "w") as fh:
-        fh.write(str(gnd_code))
-
-    print("wrote", OUT, "with", len(REFFP), "footprints and", len(nets), "nets")
-
-
-def draw_outline(board):
-    """Round board Ø48 with a keychain tab at the BOTTOM and edge registration
-    marks for double-sided home etching.
-
-    The main circle is cut by a small bump (tab) at the bottom where the user
-    drills the keychain hole themselves; no copper or plated hole is placed there.
-    Four short registration ticks on Edge.Cuts (N/E/S/W) let the two photo films be
-    aligned without drilled fiducials."""
-    import math as _m
-    # One CLOSED contour: the main Ø48 circle joined to a keychain tab at the
-    # bottom, built from two arcs that meet at the circle/tab intersections.
-    tab_r = 3.5
-    tab_cy = CY + R + 1.0                       # tab centre below the rim (+Y)
-    dc = abs(tab_cy - CY)
-    a = (R ** 2 - tab_r ** 2 + dc ** 2) / (2 * dc)
-    h = _m.sqrt(R ** 2 - a ** 2)
-    py = CY + a
-    L = (CX - h, py)                            # left intersection
-    Rr = (CX + h, py)                           # right intersection
-
-    def arc(start, mid, end):
-        s = pcbnew.PCB_SHAPE(board)
-        s.SetShape(pcbnew.SHAPE_T_ARC)
-        s.SetArcGeometry(VM(*start), VM(*mid), VM(*end))
-        s.SetLayer(pcbnew.Edge_Cuts); s.SetWidth(MM(0.1)); board.Add(s)
-
-    # main circle arc: left intersection -> top -> right intersection (the long way)
-    arc(L, (CX, CY - R), Rr)
-    # tab arc: right intersection -> tab bottom -> left intersection
-    arc(Rr, (CX, tab_cy + tab_r), L)
-
-    # silk guide ring where to drill the keychain hole (no copper, no plated hole)
-    g = pcbnew.PCB_SHAPE(board)
-    g.SetShape(pcbnew.SHAPE_T_CIRCLE)
-    g.SetCenter(VM(CX, tab_cy)); g.SetEnd(VM(CX + 1.2, tab_cy))
-    g.SetLayer(pcbnew.F_SilkS); g.SetWidth(MM(0.2)); board.Add(g)
-
-    # edge registration ticks on F.Silk at N/E/W (recto-verso alignment, no holes)
-    for ang in (90, 0, 180):
-        r = _m.radians(ang)
-        x0 = CX + (R - 1.5) * _m.cos(r); y0 = CY - (R - 1.5) * _m.sin(r)
-        x1 = CX + (R + 0.0) * _m.cos(r); y1 = CY - (R + 0.0) * _m.sin(r)
-        for layer in (pcbnew.F_SilkS, pcbnew.B_SilkS):
-            t = pcbnew.PCB_SHAPE(board)
-            t.SetShape(pcbnew.SHAPE_T_SEGMENT)
-            t.SetStart(VM(x0, y0)); t.SetEnd(VM(x1, y1))
-            t.SetLayer(layer); t.SetWidth(MM(0.2)); board.Add(t)
-
-
-def zone_sexpr(name, netcode, netname, layers, pts, keepout=False):
-    import uuid
-    poly = "\n".join("        (xy %.3f %.3f)" % (x, y) for x, y in pts)
-    lay = " ".join('"%s"' % l for l in layers)
-    head = ('  (zone\n'
-            '    (net %d) (net_name "%s") (layers %s)\n' % (netcode, netname, lay) +
-            '    (uuid "%s")\n' % uuid.uuid4() +
-            '    (name "%s") (hatch edge 0.5)\n' % name +
-            '    (connect_pads (clearance 0.2))\n'
-            '    (min_thickness 0.2)\n')
-    if keepout:
-        body = ('    (keepout (tracks allowed) (vias allowed) (pads allowed)\n'
-                '             (copperpour not_allowed) (footprints allowed))\n'
-                '    (fill (thermal_gap 0.5) (thermal_bridge_width 0.5))\n')
-    else:
-        body = '    (fill yes (thermal_gap 0.3) (thermal_bridge_width 0.4))\n'
-    return head + body + '    (polygon (pts\n' + poly + '\n    ))\n  )\n'
-
-
-def circle_pts(cx, cy, rad, nseg=72):
-    return [(cx + rad * math.cos(2 * math.pi * k / nseg),
-             cy + rad * math.sin(2 * math.pi * k / nseg)) for k in range(nseg)]
-
-
-def coil_keepout():
-    """Keep the GND pour out of the round NFC coil (Ø ~34 under the XIAO)."""
-    return zone_sexpr("NFC_COIL_KEEPOUT", 0, "", ("F.Cu", "B.Cu"),
-                      circle_pts(CX, CY, 8.5), keepout=True)
-
-
-def extra_zones(gnd_code):
-    """BLE-antenna keep-out (top of XIAO, ear side) + GND pours (both layers)."""
-    z = ""
-    # BLE keep-out: a band near the top of the XIAO (its onboard antenna end).
-    z += zone_sexpr("BLE_ANT_KEEPOUT", 0, "", ("F.Cu", "B.Cu"),
-                    [(CX - 9, CY - 13), (CX + 9, CY - 13),
-                     (CX + 9, CY - 8.5), (CX - 9, CY - 8.5)], keepout=True)
-    # GND pours: ring between the coil keep-out (r 17) and the rim (r ~23.3).
-    ring_out = circle_pts(CX, CY, R - 0.7)
-    ring_in = list(reversed(circle_pts(CX, CY, 8.8)))
-    for layer in ("F.Cu", "B.Cu"):
-        z += zone_sexpr("GND_pour", gnd_code, "GND", (layer,), ring_out)
-    return z
+    print("wrote", OUT, "with", len(comps), "footprints and", len(nets), "nets")
 
 
 def finalize():
-    """Append keep-outs + GND pours to the routed board, then fill zones.
-
-    The NFC coil is a net-tie footprint whose spiral is footprint copper, so no
-    extra tracks are laid here."""
-    with open(OUT.replace(".kicad_pcb", ".zoneinfo")) as fh:
-        gnd_code = int(fh.read().strip())
-    with open(OUT) as fh:
-        txt = fh.read()
-    idx = txt.rstrip().rfind(")")
-    txt = txt[:idx] + extra_zones(gnd_code) + ")\n"
-    with open(OUT, "w") as fh:
-        fh.write(txt)
     board = pcbnew.LoadBoard(OUT)
+    gnd = board.FindNet("GND")
+    for layer in (pcbnew.F_Cu, pcbnew.B_Cu):
+        z = pcbnew.ZONE(board)
+        z.SetLayer(layer)
+        z.SetNet(gnd)
+        z.SetZoneName("GND_" + board.GetLayerName(layer))
+        z.SetLocalClearance(MM(0.2))
+        z.SetMinThickness(MM(0.2))
+        z.SetThermalReliefGap(MM(0.25))
+        z.SetThermalReliefSpokeWidth(MM(0.3))
+        z.SetPadConnection(pcbnew.ZONE_CONNECTION_THERMAL)
+        z.SetIslandRemovalMode(pcbnew.ISLAND_REMOVAL_MODE_ALWAYS)
+        rect_outline(z, (-W / 2, -H / 2, W / 2, H / 2))
+        board.Add(z)
     pcbnew.ZONE_FILLER(board).Fill(board.Zones())
     board.Save(OUT)
-    print("finalized: zones", board.GetAreaCount(),
-          "tracks", len(list(board.GetTracks())))
+    print("finalized: tracks", len(list(board.GetTracks())), "zones", board.GetAreaCount())
 
 
 if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1] == "finalize":
-        finalize()
-    else:
-        main()
+    finalize() if len(sys.argv) > 1 and sys.argv[1] == "finalize" else build()

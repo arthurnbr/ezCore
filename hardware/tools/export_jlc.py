@@ -21,7 +21,6 @@ OUT = os.path.join(ROOT, "fab", "jlc")
 JLC_ROT = {
     "SW_SPDT_PCM12": 0,
     "SW_Push_1P1T-SH_NO_CK_KMR2xxG": 0,
-    "MagPogo_4P_P2.50mm_YZT0675": 0,
 }
 
 

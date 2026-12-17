@@ -439,6 +439,24 @@
 					)
 				)
 			)
+			(pin passive line
+				(at 0 -5.08 90)
+				(length 2.54)
+				(name "SH"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "SH"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
 		)
 		(embedded_fonts no)
 	)
@@ -1202,23 +1220,35 @@
 				(number "4" (effects (font (size 1 1)))))
 		)
 	)
-	(symbol "NFC_Coil_Round"
+	(symbol "USBLC6-2SC6"
 		(exclude_from_sim no) (in_bom yes) (on_board yes)
-		(property "Reference" "AE" (at 0 4 0) (effects (font (size 1.27 1.27))))
-		(property "Value" "NFC_Coil_Round" (at 0 -4 0) (effects (font (size 1.27 1.27))))
-		(property "Footprint" "MeshTag:NFC_Coil_Round" (at 0 0 0) (effects (font (size 1.27 1.27)) hide))
-		(property "Datasheet" "" (at 0 0 0) (effects (font (size 1.27 1.27)) hide))
-		(property "Description" "Round 2-layer PCB NFC antenna" (at 0 0 0) (effects (font (size 1.27 1.27)) hide))
-		(symbol "NFC_Coil_Round_0_1"
-			(rectangle (start -3.81 2.54) (end 3.81 -2.54) (stroke (width 0.254) (type default)) (fill (type background)))
+		(property "Reference" "U" (at 0 8.89 0) (effects (font (size 1.27 1.27))))
+		(property "Value" "USBLC6-2SC6" (at 0 -8.89 0) (effects (font (size 1.27 1.27))))
+		(property "Footprint" "MeshTag:SOT-23-6" (at 0 0 0) (effects (font (size 1.27 1.27)) hide))
+		(property "Datasheet" "https://www.st.com/resource/en/datasheet/usblc6-2.pdf" (at 0 0 0) (effects (font (size 1.27 1.27)) hide))
+		(property "Description" "ESD 2 lignes + VBUS, faible capacite (USB 2.0), SOT-23-6" (at 0 0 0) (effects (font (size 1.27 1.27)) hide))
+		(symbol "USBLC6-2SC6_0_1"
+			(rectangle (start -5.08 5.08) (end 5.08 -5.08) (stroke (width 0.254) (type default)) (fill (type background)))
 		)
-		(symbol "NFC_Coil_Round_1_1"
-			(pin passive line (at -6.35 0 0) (length 2.54)
-				(name "1" (effects (font (size 1 1))))
+		(symbol "USBLC6-2SC6_1_1"
+			(pin passive line (at -7.62 2.54 0) (length 2.54)
+				(name "I/O1" (effects (font (size 1 1))))
 				(number "1" (effects (font (size 1 1)))))
-			(pin passive line (at 6.35 0 180) (length 2.54)
-				(name "2" (effects (font (size 1 1))))
+			(pin passive line (at 0 -7.62 90) (length 2.54)
+				(name "GND" (effects (font (size 1 1))))
 				(number "2" (effects (font (size 1 1)))))
+			(pin passive line (at -7.62 -2.54 0) (length 2.54)
+				(name "I/O2" (effects (font (size 1 1))))
+				(number "3" (effects (font (size 1 1)))))
+			(pin passive line (at 7.62 -2.54 180) (length 2.54)
+				(name "I/O2" (effects (font (size 1 1))))
+				(number "4" (effects (font (size 1 1)))))
+			(pin passive line (at 0 7.62 270) (length 2.54)
+				(name "VBUS" (effects (font (size 1 1))))
+				(number "5" (effects (font (size 1 1)))))
+			(pin passive line (at 7.62 2.54 180) (length 2.54)
+				(name "I/O1" (effects (font (size 1 1))))
+				(number "6" (effects (font (size 1 1)))))
 		)
 	)
 	(symbol "LED"

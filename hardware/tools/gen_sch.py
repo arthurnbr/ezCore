@@ -7,7 +7,7 @@ overlap it. Text notes annotate every block.
 
 Run: python3 tools/gen_sch.py   (from hardware/ or anywhere)
 """
-import uuid, re, os, json, math
+import uuid, re, os, json, math, itertools
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIB = os.path.join(ROOT, "lib", "MeshTag.kicad_sym")
@@ -15,8 +15,14 @@ SCH = os.path.join(ROOT, "MeshTag.kicad_sch")
 PRO = os.path.join(ROOT, "MeshTag.kicad_pro")
 
 
-def u():
-    return str(uuid.uuid4())
+# Deterministic UUIDs: regenerating the schematic keeps every symbol UUID, so
+# "Update PCB from schematic" keeps matching the footprints already on the board.
+_NS = uuid.UUID("6f1c0e9a-2d4b-5c8e-9a7f-3b2d1e0c4a5f")
+_seq = itertools.count()
+
+
+def u(key=None):
+    return str(uuid.uuid5(_NS, key if key is not None else "auto:%d" % next(_seq)))
 
 
 def gs(v):
@@ -68,12 +74,14 @@ def grab_lib(name):
 # label_side: 'L' labels exit left, 'R' right, 'U' up, 'D' down, or a dict per-pin.
 ROWS = [
     # ---- MCU (centre) ----
+    # Pinout = MeshCore variant Xiao_nrf52 (official firmware runs unmodified):
+    # D0 button, D1 DIO1, D2 RST, D3 BUSY, D4 NSS, D5 RXEN, D8/D9/D10 SPI.
     ("U1", "XIAO-nRF52840-SMD", 150, 110, {
-        "1": "LORA_NSS", "2": "LORA_RST", "3": "SPI_SCK", "4": "SPI_MOSI",
-        "5": "SPI_MISO", "6": "LORA_RXEN", "7": "LORA_BUSY", "8": "BTN",
-        "9": "LED_G_G", "10": "LED_R_G",
-        "11": "LORA_DIO1", "12": "+3V3", "13": "GND", "14": "VBUS",
-        "19": "VBATT", "20": "GND", "21": "NFC1", "22": "NFC2",
+        "1": "BTN", "2": "LORA_DIO1", "3": "LORA_RST", "4": "LORA_BUSY",
+        "5": "LORA_NSS", "6": "LORA_RXEN", "7": "LED_R_K", "8": "LED_G_K",
+        "9": "SPI_SCK", "10": "SPI_MISO",
+        "11": "SPI_MOSI", "12": "+3V3", "13": "GND", "14": "VBUS",
+        "19": "VBATT", "20": "GND",
         "15": "SWDIO", "16": "SWCLK", "17": "RST_MCU", "18": "GND"}),
     # ---- RADIO (right of MCU) ----
     ("U2", "Wio-SX1262", 235, 110, {
@@ -84,24 +92,25 @@ ROWS = [
     # ---- POWER / decoupling (left) ----
     ("C1", "C", 70, 150, {"1": "+3V3", "2": "GND"}),
     ("C2", "C", 85, 150, {"1": "+3V3", "2": "GND"}),
-    # ---- NFC (bottom centre) ----
-    ("AE1", "NFC_Coil_Round", 150, 175, {"1": "NFC1", "2": "NFC2"}),
-    ("C3", "C", 120, 185, {"1": "NFC1", "2": "GND"}),
-    ("C4", "C", 180, 185, {"1": "NFC2", "2": "GND"}),
     # ---- BUTTON + user LED (top-left) ----
-    ("SW1", "SW_Push", 70, 75, {"1": "BTN", "2": "GND"}),
-    ("D1", "LED", 55, 95, {"2": "LED_R_A", "1": "GND"}),    # red: anode(2)->R, cathode(1)->GND
-    ("D2", "LED", 70, 95, {"2": "LED_G_A", "1": "GND"}),    # green
-    ("R1", "R", 55, 110, {"1": "LED_R_G", "2": "LED_R_A"}), # red series R: GPIO(1)->anode(2)
-    ("R2", "R", 70, 110, {"1": "LED_G_G", "2": "LED_G_A"}), # green series R
+    ("SW1", "SW_Push", 70, 75, {"1": "BTN", "2": "GND", "SH": "GND"}),  # SH = metal frame lug
+    # Active-low LEDs: 3V3 -> R -> anode, cathode -> GPIO (stays off while the stock
+    # firmware idles D6/D7 high as I2C).
+    ("D1", "LED", 50, 95, {"2": "LED_R_A", "1": "LED_R_K"}),  # red: anode(2), cathode(1)
+    ("D2", "LED", 85, 95, {"2": "LED_G_A", "1": "LED_G_K"}),  # green
+    ("R1", "R", 50, 120, {"1": "+3V3", "2": "LED_R_A"}),
+    ("R2", "R", 85, 120, {"1": "+3V3", "2": "LED_G_A"}),
     # ---- BATTERY + switch (bottom-left) ----
     # Low-side cut: BAT+ stays on VBATT, SW3 opens BAT- from GND.
     ("BT1", "LiPo_1S", 60, 185, {"1": "VBATT", "2": "BAT_N"}),
     ("SW3", "SW_SPDT", 95, 185, {"1": "GND", "3": "BAT_N", "2": "NC_sw"}),
     # ---- CHARGE / USB (right) ----
     ("J5", "Pogo_4P", 290, 160, {"1": "VBUS", "2": "GND", "3": "USB_DP", "4": "USB_DM"}),
-    ("TP5", "TestPoint", 315, 165, {"1": "USB_DP"}),
-    ("TP6", "TestPoint", 315, 172, {"1": "USB_DM"}),
+    # ESD on the exposed pogo contacts (I/O1 = pins 1+6, I/O2 = pins 3+4).
+    ("U3", "USBLC6-2SC6", 320, 160, {"1": "USB_DP", "6": "USB_DP", "3": "USB_DM",
+                                     "4": "USB_DM", "5": "VBUS", "2": "GND"}),
+    ("TP5", "TestPoint", 345, 160, {"1": "USB_DP"}),
+    ("TP6", "TestPoint", 355, 160, {"1": "USB_DM"}),
     # ---- SWD / test (top-right) ----
     ("TP1", "TestPoint", 300, 70, {"1": "RST_MCU"}),
     ("TP2", "TestPoint", 307, 70, {"1": "SWDIO"}),
@@ -111,23 +120,33 @@ ROWS = [
 
 # PWR_FLAGs so every supply net is driven (ERC clean).
 PWR_FLAGS = [("+3V3", 40, 150), ("GND", 40, 165), ("VBATT", 40, 180),
-             ("VBUS", 40, 120), ("BAT_N", 40, 135),
-             ("USB_DP", 345, 165), ("USB_DM", 345, 175)]
+             ("VBUS", 40, 120), ("BAT_N", 40, 135)]
 
 # Explicit no-connects (pins intentionally unused).
-NO_CONNECT = [("U2", "9"), ("SW3", "2")]
+# U1 21/22 = NFC1/NFC2 pads: NFC not fitted (no free copper area facing the phone).
+NO_CONNECT = [("U2", "9"), ("SW3", "2"), ("U1", "21"), ("U1", "22")]
 
 # Block annotations: (text, x, y).
 NOTES = [
     ("=== MCU (Seeed XIAO nRF52840) ===", 120, 70),
     ("=== RADIO LoRa (Wio-SX1262, EU868) ===", 215, 70),
     ("Decouplage 3V3", 62, 140),
-    ("Bobine NFC (appairage par approche) + accord C3/C4", 110, 165),
     ("Bouton utilisateur", 55, 65),
-    ("Batterie 1S + interrupteur coupure", 55, 175),
-    ("Charge + flash UF2 + serie USB (pogo 4 pts)", 275, 150),
+    ("Batterie LiPo 702030 400 mAh (PCM) + coupure BAT-", 55, 175),
+    ("Charge + flash UF2 + serie USB (pogo 4 pts, broche 1 cote aimant N)", 275, 140),
+    ("U3 : ESD USB au plus pres de J5 (contacts exposes)", 275, 145),
     ("Points de test SWD / RST", 290, 62),
-    ("D+/D- vers pads USB du XIAO (USB-C non expose)", 300, 180),
+    ("TP5/TP6 : D+/D- vers l'USB du XIAO, fil emaille 0,1 mm", 300, 178),
+    ("USB-C du XIAO dessoude : D+ = pad A6 ou B6, D- = pad A7 ou B7", 300, 184),
+    ("(le XIAO n'expose D+/D- que sur son USB-C, via R10/R11 33R)", 300, 190),
+    ("=== Fonctions ===", 40, 215),
+    ("Brochage = variante MeshCore Xiao_nrf52 : firmware officiel sans modification. LED actives a l'etat bas.", 110, 215),
+    ("Demarrage : batterie -> SW3 (ON) -> XIAO (LDO 3V3) -> Wio. Rien d'autre a cabler.", 40, 222),
+    ("Pogo J5 : VBUS -> broche 5V du XIAO = entree chargeur BQ25101 + detection USB nRF52840.", 40, 228),
+    ("Pogo J5 : D+/D- -> USB du XIAO (UF2, serie CDC, 1200 bauds -> bootloader).", 40, 234),
+    ("Hors dock, VBUS du pogo est mort : diode D1 + P-MOS Q1 du XIAO, pas de retour batterie.", 40, 240),
+    ("SW3 OFF : batterie isolee, pas de charge. Etat de charge lisible sur P0.17 (~CHG).", 40, 246),
+    ("Antenne LoRa FPC 868 MHz sur l'IPEX de U2 (hors PCB). Bouton : pull-up interne nRF.", 40, 252),
 ]
 
 
@@ -149,7 +168,7 @@ def label_dir(ang):
 
 
 def main():
-    proj_uuid = u()
+    proj_uuid = u("root-sheet")
     pro = json.load(open(PRO))
     pro["sheets"] = [[proj_uuid, "Root"]]
     json.dump(pro, open(PRO, "w"), indent=2)
@@ -163,7 +182,7 @@ def main():
     STUB = 7.62   # base stub length (mm)
     for ref, lib, x, y, nm in ROWS:
         x, y = gs(x), gs(y)
-        uid = u()
+        uid = u("symbol:" + ref)
         insts.append((ref, lib, x, y, uid))
         dense = lib in ("XIAO-nRF52840-SMD", "Wio-SX1262")
         # group pins per side to stagger stubs within a side
@@ -194,44 +213,46 @@ def main():
     P = ['(kicad_sch',
          '\t(version 20250114)',
          '\t(generator "meshtag") (generator_version "9.0")',
-         '\t(uuid "%s")' % u(),
+         '\t(uuid "%s")' % u("schematic"),
          '\t(paper "A3")',
          '\t(lib_symbols\n' + lib_syms + '\n\t)']
 
     # footprint assigned to each reference (must match build_pcb.py REFFP so the
     # "Update PCB from schematic" step finds a footprint for every symbol)
     FP = {
-        "U1": "XIAO-nRF52840-SMD", "U2": "Wio-SX1262-Module", "AE1": "NFC_Coil_Round",
-        "C1": "C_0402_1005Metric", "C2": "C_0402_1005Metric", "C3": "C_0402_1005Metric",
-        "C4": "C_0402_1005Metric", "C5": "C_0402_1005Metric",
+        "U1": "XIAO-nRF52840-SMD", "U2": "Wio-SX1262-Module",
+        "C1": "C_0402_1005Metric", "C2": "C_0402_1005Metric", "C5": "C_0402_1005Metric",
         "SW1": "SW_Push_1P1T-SH_NO_CK_KMR2xxG", "SW3": "SW_SPDT_PCM12",
-        "BT1": "Batt_WirePads_2x", "J5": "MagPogo_4P_P2.50mm_YZT0675",
+        "BT1": "Batt_WirePads_2x", "J5": "MagPogo_4P_P2.54mm_THT",
         "D1": "LED_0402_Red_XL-1005SURC", "D2": "LED_0402_Green_XL-1005UGC",
-        "R1": "R_0402", "R2": "R_0402",
+        "R1": "R_0402", "R2": "R_0402", "U3": "SOT-23-6",
         "TP1": "TestPoint_Pad_1.0x1.0mm", "TP2": "TestPoint_Pad_1.0x1.0mm",
         "TP3": "TestPoint_Pad_1.0x1.0mm", "TP4": "TestPoint_Pad_1.0x1.0mm",
         "TP5": "TestPoint_Pad_1.0x1.0mm", "TP6": "TestPoint_Pad_1.0x1.0mm",
     }
     # Value + JLC assembly fields per reference (BOM/CPL for JLCPCB PCBA).
     _lc = lambda lcsc, mpn, mfr: (("LCSC", lcsc), ("MPN", mpn), ("Manufacturer", mfr))
-    _dnp = lambda mpn: (("MPN", mpn), ("Manufacturer", "Seeed Studio"),
-                        ("JLC", "Non assemblé par JLC - soudé à la main"))
+    _hand = (("JLC", "Non assemblé par JLC - soudé à la main"),)
+    _dnp = lambda mpn: (("MPN", mpn), ("Manufacturer", "Seeed Studio")) + _hand
     BOM = {
         "C1": ("10uF 6.3V X5R", _lc("C15525", "CL05A106MQ5NUNC", "Samsung Electro-Mechanics")),
         "C2": ("100nF 16V X7R", _lc("C1525", "CL05B104KO5NNNC", "Samsung Electro-Mechanics")),
         "C5": ("100nF 16V X7R", _lc("C1525", "CL05B104KO5NNNC", "Samsung Electro-Mechanics")),
-        "C3": ("47pF 50V C0G", _lc("C1567", "0402CG470J500NT", "FH (Guangdong Fenghua)")),
-        "C4": ("47pF 50V C0G", _lc("C1567", "0402CG470J500NT", "FH (Guangdong Fenghua)")),
         "R1": ("470R 1%", _lc("C25117", "0402WGF4700TCE", "UNI-ROYAL")),
         "R2": ("470R 1%", _lc("C25117", "0402WGF4700TCE", "UNI-ROYAL")),
         "D1": ("XL-1005SURC (rouge)", _lc("C25503345", "XL-1005SURC", "XINGLIGHT")),
         "D2": ("XL-1005UGC (vert)", _lc("C965793", "XL-1005UGC", "XINGLIGHT")),
         "SW1": ("KMR221GLFS", _lc("C72443", "KMR221GLFS", "C&K")),
         "SW3": ("PCM12SMTR", _lc("C221841", "PCM12SMTR", "C&K")),
-        "J5": ("YZT0675-20048-04025-01",
-               _lc("C5126846", "YZT0675-20048-04025-01", "Xinyangze") +
-               (("Datasheet_URL", "https://www.lcsc.com/datasheet/lcsc_datasheet_2411220221_"
-                                  "Xinyangze-YZT0675-20048-04025-01_C5126846.pdf"),)),
+        "U3": ("USBLC6-2SC6", _lc("C7519", "USBLC6-2SC6", "STMicroelectronics")),
+        # Pogo from an AliExpress kit: no LCSC part, so JLC leaves it out.
+        "J5": ("Pogo magnetique 4P 2,54 mm (femelle)",
+               (("MPN", "Kit pogo magnetique '4Pin 2.54mm' sans oreille, THT, partie femelle"),
+                ("Fournisseur", "https://fr.aliexpress.com/item/1005005605267060.html")) + _hand),
+        "BT1": ("LiPo 702030 400mAh PCM",
+                (("MPN", "702030 3,7 V 400 mAh, PCM, JST-PH 2,0 coupe"),
+                 ("Fournisseur", "https://www.aliexpress.com/item/1005011730327449.html"),
+                 ("JLC", "Non assemblé - fils soudés sur BAT+/BAT-"))),
         "U1": ("XIAO-nRF52840-SMD", _dnp("102010448")),
         "U2": ("Wio-SX1262", _dnp("114993390")),
     }
@@ -272,7 +293,7 @@ def main():
     # power flags
     for net, x, y in PWR_FLAGS:
         x, y = gs(x), gs(y)
-        uid = u()
+        uid = u("pwr_flag:" + net)
         P.append(
             '\t(symbol (lib_id "MeshTag:PWR_FLAG") (at %s %s 0) (unit 1)\n'
             '\t\t(exclude_from_sim no)(in_bom no)(on_board yes)(dnp no)(uuid "%s")\n'
