@@ -9,8 +9,8 @@ Enveloppe électronique + batterie **36 × 45 × 8,36 mm** (USB-C du XIAO dessou
   variante `Xiao_nrf52` (kit Seeed XIAO + Wio-SX1262).
 - **Pogo magnétique 4 points** horizontal en haut du dos (`J5` : VBUS / GND / D+ / D−) :
   charge + flash UF2 + série USB, sans ouvrir le boîtier. Fiche assortie sur le dock (USB-C).
-- **Dos sur l'axe vertical** : pogo en haut, **bouton** au milieu entre les **LED**
-  rouge et verte, **trou porte-clés / mousqueton** dans le coin bas, opposé au pogo.
+- **Dos sur l'axe vertical** : pogo en haut, **LED** rouge et verte à mi-chemin,
+  **bouton** au milieu, **trou porte-clés / mousqueton** dans le coin bas, opposé au pogo.
   Marche / arrêt **par le bouton** (appui long) ; l'interrupteur SW3 reste caché
   dans la boîte (tests, stockage).
   Pas de NFC (pads 21/22 du XIAO non connectés).
@@ -32,8 +32,8 @@ Enveloppe électronique + batterie **36 × 45 × 8,36 mm** (USB-C du XIAO dessou
   ┌───────────────────────────────────────────────────┐ ┌──────┐
   │ PCM │      batterie 702030 : 30 × 20 × 7          │ │  ◯   │ coin libre
   └───────────────────────────────────────────────────┘ └──────┘ porte-clés
-  dos, sur l'axe x = 0 : pogo J5 horizontal le long du bord haut ; bouton SW1 entre
-        D1 (rouge) et D2 (verte) le long du bord bas (= mi-hauteur de l'appareil) ;
+  dos, sur l'axe x = 0 : pogo J5 horizontal le long du bord haut ; D1 (rouge) et
+        D2 (verte) à mi-chemin ; bouton SW1 le long du bord bas (= mi-hauteur de l'appareil) ;
         SWD TP1-4, BT1 (fils batterie)
 ```
 
@@ -51,9 +51,11 @@ La batterie (7,0 mm) est à côté, entre z = −3,09 et +3,92 : sa face arrièr
   sans cuivre (2 faces) qui va jusqu'au bord de carte.
 - **Pogo** horizontal au dos, centré en X, à 2,5 mm du bord haut. Ses queues
   traversent une bande libre au-dessus des modules.
-- **Bouton + LED** au dos, centrés en X, à y = 10,0 : à 0,5 mm du milieu de la
-  hauteur totale (carte + batterie). Les LED sont 3,6 mm sous la paroi arrière :
-  fenêtre translucide ou petit guide de lumière.
+- **Bouton** au dos, centré en X, à y = 10,0 : à 0,5 mm du milieu de la hauteur
+  totale (carte + batterie).
+- **LED** au dos à (∓2,5 ; 0,5), à mi-chemin entre le pogo et le bouton : le doigt
+  sur le bouton ne les cache pas. Elles sont 2,9 mm sous la paroi arrière : guides
+  de lumière (tubes de la coque).
 - **SW3** sous le Wio, levier vers le bas, **0,5 mm à l'intérieur** du contour de
   carte : invisible et inaccessible boîte fermée. Il sert aux tests et au stockage
   long (coupe BAT−) ; en usage il reste sur ON.
@@ -77,46 +79,64 @@ Repère : centre de la carte, vue de face, +y vers la batterie.
 |---|---|---|
 | Fenêtre pogo (dos) | centre (0 ; −9,5) | 20,4 × 4,4, bouts R 2,2 |
 | Bouton SW1 (dos) | centre (0 ; 10,0) | Ø 3 (téton ou languette souple) |
-| LED D1 / D2 (dos) | centres (∓4,3 ; 10,0) | fenêtres Ø 1,5 ou guides de lumière |
+| LED D1 / D2 (dos) | centres (∓2,5 ; 0,5) | trous Ø 1,6 au bout de tubes opaques |
 | Trou porte-clés | centre (15,5 ; 30,5) | Ø 5 traversant, concentrique au congé d'angle R 4 |
 
-Le trou Ø 5 traverse toute l'épaisseur (10 mm) : anneau de 1,5 mm autour, 1 mm de
-paroi côté batterie. Il prend un anneau brisé ou un mini-mousqueton (fil ≤ 4 mm).
+Le trou Ø 5 traverse toute l'épaisseur (10 mm) dans un fût Ø 6,4 fondu dans l'angle :
+0,7 mm de paroi côté batterie, 1,5 mm côté angle, chanfreins 0,5 sur les deux faces.
+Il prend un anneau brisé ou un mini-mousqueton (fil ≤ 4 mm).
 
-### Fermeture et montage (proposition)
+### Boîtier 3D (`hardware/enclosure/`)
 
-Deux coques sans vis apparente, joint au niveau de la face avant de la carte
-(z = 1,0) :
+```bash
+cd hardware && uv run --python 3.12 --with cadquery python enclosure/gen_case.py --check
+```
 
-| z (mm) | Plan |
+Écrit `MeshTag_Coque_Arriere.{step,stl}` et `MeshTag_Coque_Avant.{step,stl}` dans le
+repère du STEP de la carte (elles se posent dessus dans Onshape sans déplacement).
+`--check` croise chaque coque avec chaque solide de `fab/MeshTag_PCB_noUSBC.step` et
+avec l'autre coque : aucune collision.
+
+Deux coques clipsées, sans vis ni colle, joint au plan de la face avant de la carte :
+
+| z (mm, repère carte) | Plan |
 |---|---|
 | +5,57 | extérieur de la face avant |
 | +4,57 | intérieur de la face avant (XIAO + 0,3) |
+| +2,2 | haut de la lèvre du bac |
 | +1,0 | **plan de joint** = face avant de la carte |
 | 0 | face arrière de la carte |
 | −3,39 | intérieur du dos (batterie + 0,3) |
 | −4,09 | face du pogo |
 | −4,39 | extérieur du dos |
 
-- **Coque arrière (bac)** : dos + parois jusqu'au plan de joint. Elle porte la
-  fenêtre du pogo, la languette du bouton, les fenêtres des LED, la poche de la
-  batterie et le tube du trou porte-clés. La carte repose sur des appuis de
-  3,39 mm de haut aux 3 coins libres du dos (haut gauche, haut droit, bas droit)
-  et au centre ; le pogo engagé dans sa fenêtre la positionne en X/Y.
-- **Coque avant (couvercle)** : face avant + parois de 4,57 mm. Des nervures
-  pincent la carte aux coins libres de la face avant (haut gauche, haut droit,
-  bas gauche à côté de SW3) ; elles reprennent l'effort du dock sur le pogo.
-- **Liaison** : emboîtement tenon/rainure de 0,8 mm sur tout le pourtour,
-  4 crochets (2 par grand côté) qui clipsent le couvercle sur le bac. Ouverture
-  à la spatule par une petite encoche dans le joint, côté porte-clés.
-- **Bouton** : languette en U découpée dans le dos (flexion), avec un téton de
-  1,3 mm sur le KMR2 (sommet à −1,9, 1,5 mm sous le dos).
-- **LED** : guides de lumière Ø 1,5 × 2,9 mm (ou fenêtres de 0,6 mm d'épaisseur en
-  matière translucide) au-dessus de D1 et D2.
-- **Batterie** : mousse adhésive double face dans sa poche. Les fils vont du côté
-  PCM (gauche) aux pastilles BT1, au dos de la carte.
-- **Matière** : PA12 MJF (JLC3DP) teinté noir : les crochets supportent les
-  ouvertures répétées et la finition est mate. Le SLA (résine) casse au clipsage.
+- **Forme** : 39,0 × 48,0 × 9,96, angles R 4, congés 1,5 sur le pourtour des deux
+  faces, parois 1,2, faces 1,0. Angles intérieurs R 1,0 (jeu 0,3 autour de la carte
+  et des angles vifs de la batterie).
+- **Coque arrière (bac)**, z −4,39 → 1,0 + lèvre :
+  - fenêtre du pogo 20,4 × 4,4 (corps 20 × 4, jeu 0,2) ;
+  - bouton : languette en U (fente 0,6, charnière côté batterie), amincie à 0,7 mm
+    côté extérieur, téton Ø 2,2 à 0,1 mm du KMR2 ;
+  - deux tubes opaques Ø 2,8 sous les LED, trou Ø 1,6 traversant (à remplir de
+    résine transparente ou d'un jonc Ø 1,5) ;
+  - 5 appuis Ø 2,4 sous la carte (3 coins libres + 2 au centre), hauteur 3,39 ;
+  - nervure entre la carte et la batterie (ouverte au droit de la languette) ;
+  - poche de la batterie, fût du trou porte-clés.
+- **Coque avant (couvercle)**, z 1,0 → 5,57 : 3 piliers Ø 2,4 qui pincent la carte
+  (coins haut gauche, haut droit, bas gauche), 3 cales sur le blindage du Wio, celui
+  du XIAO et la batterie (jeu 0,1). Ils reprennent l'effort du dock.
+- **Fermeture** : la lèvre du bac (0,55 × 1,2, côté intérieur de la paroi) entre
+  dans la peau du couvercle (jeu 0,1). 4 bourrelets R 0,3 (2 par grand côté, à
+  y = −1 et 22) clipsent dans des gorges R 0,35 : 0,2 mm de serrage. **Ouverture** :
+  encoche 6 × 0,8 au milieu du bord bas, un ongle ou une spatule fait levier.
+  Si ça ne tient pas assez : une goutte de colle cyanoacrylate sur la lèvre.
+- **Batterie** : mousse adhésive double face dans sa poche (pas sur la languette).
+  Les fils vont du côté PCM (gauche) aux pastilles BT1, au dos de la carte.
+- **Impression** : PA12 MJF (JLC3DP) teinté noir de préférence (clips durables,
+  finition mate). En FDM : buse 0,4, couches 0,12, coque arrière dos sur le plateau,
+  couvercle face avant sur le plateau. La résine SLA standard casse au clipsage.
+- **Montage** : souder les fils de la batterie sur BT1, poser la carte (pogo dans sa
+  fenêtre) puis la batterie dans le bac, clipser le couvercle.
 
 Plan coté (faces avant/arrière, coupe, tranche) : `hardware/fab/MeshTag_cotes.svg`
 (`.png`). Modèles pour Onshape : `hardware/fab/MeshTag_PCB_noUSBC.step` (carte + composants
@@ -225,7 +245,7 @@ hardware/
 ├── lib/MeshTag.kicad_sym, lib/MeshTag.pretty/, lib/3dmodels/   (projet autonome)
 ├── tools/  gen_sch.py · build_pcb.py · route_pcb.sh · export_jlc.py · gen_3d_models.py
 ├── fab/    jlc/ · BOM.csv · schematic.png · render_*.png · MeshTag_PCB*.step
-└── enclosure/   ancien boîtier disque Ø53,7 (à refaire pour la V5)
+└── enclosure/   gen_case.py → MeshTag_Coque_Arriere / _Avant (.step, .stl)
 ```
 
 ## Modèles 3D

@@ -8,8 +8,9 @@ resistors; below it Wio-SX1262 | XIAO turned 90 deg (BLE antenna on the right ed
 Slide switch SW3 under the Wio, actuator inside the board outline: a test / storage
 cut-off reachable only with the box open (on/off in use = long press on SW1,
 MeshCore System OFF). Back, on the vertical axis of the device: pogo J5
-horizontal along the top edge, then button SW1 between the red/green LEDs at
-mid-height of the whole device (board + battery). The battery is pushed left so the
+horizontal along the top edge, the red/green LEDs halfway down (clear of the finger
+on the button), then button SW1 at mid-height of the whole device (board +
+battery). The battery is pushed left so the
 box keeps a free bottom-right corner for a keyring / carabiner hole, opposite the
 pogo. Board 36 x 24 mm, JLC 2-layer rules.
 
@@ -63,7 +64,7 @@ PLACE = {
     # back, on the device's vertical axis
     "J5": (0.0, -9.5, 0, True),         # magnetic pogo, horizontal, top edge
     "SW1": (0.0, 10.0, 180, True),        # user button, mid-height of the device; SH lug inward
-    "D1": (-4.3, 10.0, 0, True), "D2": (4.3, 10.0, 0, True),        # red / green LED around it
+    "D1": (-2.5, 0.5, 0, True), "D2": (2.5, 0.5, 0, True),          # red / green LED, halfway pogo -> button
     "TP1": (-14.0, 0.0, 0, True), "TP2": (-12.0, 0.0, 0, True),     # RST, SWDIO
     "TP3": (-10.0, 0.0, 0, True), "TP4": (-8.0, 0.0, 0, True),      # SWCLK, GND
     "BT1": (-14.6, 10.3, 0, True),      # battery wire pads, above the battery leads
