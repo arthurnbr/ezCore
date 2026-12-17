@@ -64,26 +64,28 @@ La batterie (7,0 mm) est à côté, entre z = −3,09 et +3,92 : sa face arrièr
 
 ## Boîte (enveloppe maximale)
 
-Parois latérales 1,2 mm + jeu 0,3 ; faces avant/arrière 1,0 mm + jeu 0,3 ;
-pogo dans une fenêtre du dos, face 0,3 mm en retrait (la fiche du dock s'y centre) :
+Parois 1,2 mm (angles compris), faces avant/arrière 1,0 mm ; jeu 0,8 autour de la
+carte (elle est centrée par 2 pions), 0,3 sur les faces ; pogo dans une fenêtre du dos,
+face 0,3 mm en retrait (la fiche du dock s'y centre) :
 
 | | Intérieur | Extérieur |
 |---|---|---|
-| Largeur | 36,0 | **39,0 mm** |
-| Hauteur | 24 + 1 + 20 = 45,0 | **48,0 mm** |
-| Épaisseur | 8,0 | **≈ 10,0 mm** |
+| Largeur | 37,6 (carte 36,0) | **40,0 mm** |
+| Hauteur | 46,6 (24 + 1 + 20 = 45,0) | **49,0 mm** |
+| Épaisseur | 7,96 | **9,96 mm** |
 
-Repère : centre de la carte, vue de face, +y vers la batterie.
+Repère : centre de la carte, vue de face, +y vers la batterie. La boîte va de
+x = −20 à 20 et de y = −14 à 35.
 
 | Élément | Position | Cote |
 |---|---|---|
-| Fenêtre pogo (dos) | centre (0 ; −9,5) | 20,4 × 4,4, bouts R 2,2 |
-| Bouton SW1 (dos) | centre (0 ; 10,0) | Ø 3 (téton ou languette souple) |
-| LED D1 / D2 (dos) | centres (∓2,5 ; 0,5) | trous Ø 1,6 au bout de tubes opaques |
-| Trou porte-clés | centre (15,5 ; 30,5) | Ø 5 traversant, concentrique au congé d'angle R 4 |
+| Fenêtre pogo (dos) | centre (0 ; −9,5), axe à 4,5 du haut | 20,4 × 4,4, bouts R 2,2 |
+| LED D1 / D2 (dos) | centres (∓2,5 ; 0,5), axe à 14,5 du haut | trous Ø 1,6 au bout de tubes opaques |
+| Bouton SW1 (dos) | centre (0 ; 10,0), axe à 24,0 du haut | pilule 9,0 × 4,4 (trou 9,4 × 4,8) |
+| Trou porte-clés | centre (16,2 ; 31,2), à 3,8 des bords | Ø 5 traversant, concentrique à l'angle R 3,8 |
 
-Le trou Ø 5 traverse toute l'épaisseur (10 mm) dans un fût Ø 6,4 fondu dans l'angle :
-0,7 mm de paroi côté batterie, 1,5 mm côté angle, chanfreins 0,5 sur les deux faces.
+Le trou Ø 5 traverse toute l'épaisseur (10 mm) dans un fût Ø 7 fondu dans l'angle :
+1,0 mm de paroi côté batterie, 1,3 mm côté angle, chanfreins 0,5 sur les deux faces.
 Il prend un anneau brisé ou un mini-mousqueton (fil ≤ 4 mm).
 
 ### Boîtier 3D (`hardware/enclosure/`)
@@ -92,51 +94,64 @@ Il prend un anneau brisé ou un mini-mousqueton (fil ≤ 4 mm).
 cd hardware && uv run --python 3.12 --with cadquery python enclosure/gen_case.py --check
 ```
 
-Écrit `MeshTag_Coque_Arriere.{step,stl}` et `MeshTag_Coque_Avant.{step,stl}` dans le
-repère du STEP de la carte (elles se posent dessus dans Onshape sans déplacement).
-`--check` croise chaque coque avec chaque solide de `fab/MeshTag_PCB_noUSBC.step` et
-avec l'autre coque : aucune collision.
+Écrit `MeshTag_Coque_Arriere`, `MeshTag_Coque_Avant` et `MeshTag_Bouton` (`.step`,
+`.stl`) dans le repère du STEP de la carte (ils se posent dessus dans Onshape sans
+déplacement). `--check` croise chaque pièce avec chaque solide de
+`fab/MeshTag_PCB_noUSBC.step` et avec les autres pièces : aucune collision.
 
-Deux coques clipsées, sans vis ni colle, joint au plan de la face avant de la carte :
+Deux coques clipsées et un bouton, sans vis ni colle, joint au plan de la face avant
+de la carte :
 
 | z (mm, repère carte) | Plan |
 |---|---|
 | +5,57 | extérieur de la face avant |
 | +4,57 | intérieur de la face avant (XIAO + 0,3) |
 | +2,2 | haut de la lèvre du bac |
+| +1,8 | haut des pions de centrage |
 | +1,0 | **plan de joint** = face avant de la carte |
 | 0 | face arrière de la carte |
+| −2,04 | bout du poussoir du bouton (KMR2 à −1,99) |
 | −3,39 | intérieur du dos (batterie + 0,3) |
 | −4,09 | face du pogo |
-| −4,39 | extérieur du dos |
+| −4,39 | extérieur du dos = dessus du bouton (affleurant) |
 
-- **Forme** : 39,0 × 48,0 × 9,96, angles R 4, congés 1,5 sur le pourtour des deux
-  faces, parois 1,2, faces 1,0. Angles intérieurs R 1,0 (jeu 0,3 autour de la carte
-  et des angles vifs de la batterie).
-- **Coque arrière (bac)**, z −4,39 → 1,0 + lèvre :
-  - fenêtre du pogo 20,4 × 4,4 (corps 20 × 4, jeu 0,2) ;
-  - bouton : languette en U (fente 0,6, charnière côté batterie), amincie à 0,7 mm
-    côté extérieur, téton Ø 2,2 à 0,1 mm du KMR2 ;
-  - deux tubes opaques Ø 2,8 sous les LED, trou Ø 1,6 traversant (à remplir de
-    résine transparente ou d'un jonc Ø 1,5) ;
-  - 5 appuis Ø 2,4 sous la carte (3 coins libres + 2 au centre), hauteur 3,39 ;
-  - nervure entre la carte et la batterie (ouverte au droit de la languette) ;
-  - poche de la batterie, fût du trou porte-clés.
-- **Coque avant (couvercle)**, z 1,0 → 5,57 : 3 piliers Ø 2,4 qui pincent la carte
-  (coins haut gauche, haut droit, bas gauche), 3 cales sur le blindage du Wio, celui
-  du XIAO et la batterie (jeu 0,1). Ils reprennent l'effort du dock.
+- **Forme** : 40,0 × 49,0 × 9,96, angles R 3,8, congés 1,5 sur le pourtour des deux
+  faces. Parois uniformes 1,2 mm, angles compris (cavité R 2,6) : la lèvre et la peau
+  du couvercle font tout le tour sans interruption.
+- **Tenue de la carte** :
+  - **en X/Y** : 2 pions Ø 2,0 du bac traversent les trous non métallisés Ø 2,2 de la
+    carte (H1 en haut à droite, H2 à gauche entre le Wio et BT1) ; le pogo dans sa
+    fenêtre (jeu 0,2) complète. La carte n'a que 0,8 de jeu aux parois, sans contact.
+  - **en Z** : elle est pincée entre les appuis du bac (dessous) et les piliers du
+    couvercle (dessus). Bac : 2 embases de pions (Ø 3,4 et 2,8) + 4 appuis Ø 2,4
+    (coins libres et centre). Couvercle : 2 piliers percés qui reçoivent le bout des
+    pions + 1 pilier au coin haut gauche, et 3 cales (blindages du Wio et du XIAO,
+    batterie, jeu 0,1).
+  - **efforts du dock** : l'aimant tire le pogo vers l'extérieur → la carte appuie
+    sur les appuis du bac ; les ressorts des pointes poussent vers l'intérieur → les
+    piliers du couvercle reprennent.
+- **Bouton pilule** (pièce séparée, même rayon que la fenêtre du pogo) : tête
+  9,0 × 4,4 affleurante, bord arrondi 0,4 ; collerette intérieure 11,0 × 5,2 × 0,6
+  qui l'empêche de sortir ; poussoir Ø 2,0 à 0,05 mm du KMR2. Il ne peut pas tourner
+  (forme pilule) et ne bouge que de 0,05 mm à vide. À imprimer dans une autre
+  couleur pour le contraste.
+- **LED** : deux tubes opaques Ø 2,8 sous les LED, trou Ø 1,6 traversant (à remplir
+  de résine transparente ou d'un jonc Ø 1,5).
+- **Batterie** : poche avec butées à gauche et en bas (jeu 0,3), nervure côté carte
+  (ouverte au droit de la collerette du bouton), fût du porte-clés à droite. Mousse
+  adhésive double face au fond. Les fils vont du côté PCM (gauche) aux pastilles BT1.
 - **Fermeture** : la lèvre du bac (0,55 × 1,2, côté intérieur de la paroi) entre
   dans la peau du couvercle (jeu 0,1). 4 bourrelets R 0,3 (2 par grand côté, à
   y = −1 et 22) clipsent dans des gorges R 0,35 : 0,2 mm de serrage. **Ouverture** :
   encoche 6 × 0,8 au milieu du bord bas, un ongle ou une spatule fait levier.
   Si ça ne tient pas assez : une goutte de colle cyanoacrylate sur la lèvre.
-- **Batterie** : mousse adhésive double face dans sa poche (pas sur la languette).
-  Les fils vont du côté PCM (gauche) aux pastilles BT1, au dos de la carte.
 - **Impression** : PA12 MJF (JLC3DP) teinté noir de préférence (clips durables,
   finition mate). En FDM : buse 0,4, couches 0,12, coque arrière dos sur le plateau,
-  couvercle face avant sur le plateau. La résine SLA standard casse au clipsage.
-- **Montage** : souder les fils de la batterie sur BT1, poser la carte (pogo dans sa
-  fenêtre) puis la batterie dans le bac, clipser le couvercle.
+  couvercle face avant sur le plateau, bouton tête sur le plateau. La résine SLA
+  standard casse au clipsage.
+- **Montage** : souder les fils de la batterie sur BT1 ; poser le bouton dans son
+  trou (collerette à l'intérieur) ; poser la carte sur les pions (pogo dans sa
+  fenêtre), puis la batterie ; clipser le couvercle.
 
 Plan coté (faces avant/arrière, coupe, tranche) : `hardware/fab/MeshTag_cotes.svg`
 (`.png`). Modèles pour Onshape : `hardware/fab/MeshTag_PCB_noUSBC.step` (carte + composants
@@ -260,4 +275,4 @@ hardware/
 | `SW_Push_1P1T-SH_NO_CK_KMR2xxG`, `SW_SPDT_PCM12`, `C/R 0402`, `SOT-23-6` | idem `.step` | lib KiCad officielle |
 | `LED_0402_Red_XL-1005SURC` / `…Green_XL-1005UGC` | idem `.step` | LCSC/EasyEDA C965790 / C965793 |
 
-Les points de test sont du cuivre seul.
+Les points de test et les trous de centrage H1/H2 (`LocatingHole_NPTH_2.2mm`, hors schéma) n'ont pas de modèle 3D.

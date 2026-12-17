@@ -44,6 +44,9 @@ THICKNESS = 1.0
 BATTERY = (-W / 2, H / 2 + 1.0, -W / 2 + 30.0, H / 2 + 21.0)
 BATTERY_Z0 = -3.0
 BLE_KEEPOUT = (14.8, 0.8, W / 2, 7.3)      # antenna chip at x 15.7..17.5, y 2.3..5.8, right edge
+# NPTH 2.2 for the 2.0 locating pins of the enclosure (enclosure/gen_case.py PINS):
+# free on both faces, far apart for rotation.
+LOCATING_HOLES = [(16.4, -10.4), (-16.4, 7.6)]   # H2 between the Wio pads and BT1
 
 EDGE_KEEPOUT = 0.35
 POWER_NETS = ("GND", "+3V3", "VBATT", "BAT_N", "VBUS")
@@ -234,6 +237,14 @@ def build():
             key = (ref, pad.GetNumber())
             if key in node2net:
                 pad.SetNet(net(node2net[key]))
+
+    for i, (x, y) in enumerate(LOCATING_HOLES, 1):
+        mod = pcbnew.FootprintLoad(PRETTY, "LocatingHole_NPTH_2.2mm")
+        mod.SetFPID(pcbnew.LIB_ID("MeshTag", "LocatingHole_NPTH_2.2mm"))
+        mod.SetReference("H%d" % i)
+        mod.SetBoardOnly(True)
+        board.Add(mod)
+        place(mod, x, y, 0, False)
 
     # Battery body as a 3D model on BT1 (wire pads), so the STEP export used for the
     # enclosure contains it: in BATTERY beside the board, PCM end towards the board.
