@@ -79,7 +79,7 @@ x = −20 à 20 et de y = −14 à 35.
 
 | Élément | Position | Cote |
 |---|---|---|
-| Fenêtre pogo (dos) | centre (0 ; −9,5), axe à 4,5 du haut | 20,4 × 4,4, bouts R 2,2 |
+| Fenêtre pogo (dos) | centre (0 ; −9,5), axe à 4,5 du haut | 18,4 × 4,4, bouts R 2,2 : nez 18 × 4 du pogo, jeu 0,2 |
 | LED D1 / D2 (dos) | centres (∓2,5 ; 0,5), axe à 14,5 du haut | trous Ø 1,6 au bout de tubes opaques |
 | Bouton SW1 (dos) | centre (0 ; 10,0), axe à 24,0 du haut | pilule 9,0 × 4,4 (trou 9,4 × 4,8) |
 | Trou porte-clés | centre (16,2 ; 31,2), à 3,8 des bords | Ø 5 traversant, concentrique à l'angle R 3,8 |
@@ -130,6 +130,9 @@ de la carte :
   - **efforts du dock** : l'aimant tire le pogo vers l'extérieur → la carte appuie
     sur les appuis du bac ; les ressorts des pointes poussent vers l'intérieur → les
     piliers du couvercle reprennent.
+- **Pogo** : la fenêtre (18,4 × 4,4) épouse le nez du J5 (18 × 4, 2 mm de long) avec
+  0,2 de jeu tout autour ; sa collerette de 20 mm reste 1,4 mm sous le dos. La fiche
+  du dock, de même section, s'engage dans le retrait de 0,3 et se centre sur la fenêtre.
 - **Bouton pilule** (pièce séparée, même rayon que la fenêtre du pogo) : tête
   9,0 × 4,4 affleurante, bord arrondi 0,4 ; collerette intérieure 11,0 × 5,2 × 0,6
   qui l'empêche de sortir ; poussoir Ø 2,0 à 0,05 mm du KMR2. Il ne peut pas tourner

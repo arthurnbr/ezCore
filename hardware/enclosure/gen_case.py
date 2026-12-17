@@ -49,7 +49,7 @@ BEAD_R = 0.3                    # bead radius on the lip; groove radius BEAD_R +
 BEADS = [-1.0, 22.0]            # y of the beads on both long sides
 
 # ---- features (board frame, from tools/build_pcb.py PLACE + measured STEP) ----
-POGO = (0.0, -9.5, 20.4, 4.4)               # window centre, length, width (body 20 x 4)
+POGO = (0.0, -9.5, 18.4, 4.4)               # window on the 18 x 4 nose of J5 (its 20 mm collar stays 1.4 inside)
 BTN = (0.0, 10.0)                           # SW1 (KMR2, actuator top at z -1.99)
 BTN_TOP = -1.99
 CAP = (9.0, 4.4)                            # pill cap seen from outside (same R 2.2 as the pogo)
