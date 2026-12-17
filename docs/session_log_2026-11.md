@@ -1,3 +1,8 @@
+> **Historique (V1, nov. 2026)** : remplacé par la V5 décrite dans `README.md`
+> (bouton sur D0, sans NFC, carte 36 × 24, batterie 702030 à côté). Les « fichiers
+> JLC » cités ici (`hardware/production/`) n'existent plus : seul `hardware/fab/jlc/`
+> est un jeu de fabrication.
+
 # Journal de session — ezCore / MeshTag (nov. 2026)
 
 Récapitulatif chronologique du travail mené sur le projet MeshCore compagnon

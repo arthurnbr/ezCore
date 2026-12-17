@@ -1,3 +1,7 @@
+> **Historique (nov. 2026)** : le dimensionnement du boîtier (carte Ø 50, batterie sous
+> la carte, Ø 54 × 12) est remplacé par la V5 (`README.md`) ; l'analyse d'autonomie
+> reste valable pour la 702030 400 mAh retenue.
+
 # ezCore — Recherche batterie, dimensionnement, autonomie (session 2026-11)
 
 Dump de la conversation de travail sur le choix de batterie AliExpress, le

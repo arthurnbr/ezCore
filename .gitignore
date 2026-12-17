@@ -5,3 +5,10 @@ fp-info-cache
 hardware/tools/freerouting.jar
 hardware/.history/
 *.lck
+*.kicad_prl
+__pycache__/
+hardware/_restore_backup_*/
+hardware/drc_failed.rpt
+# old fabrication outputs: the only order set is hardware/fab/jlc/
+hardware/production/
+hardware/fab/gerbers/

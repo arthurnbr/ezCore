@@ -1,3 +1,9 @@
+> **Historique (relevé de nov. 2026)** : §1 à §5 décrivent des versions antérieures
+> (batterie 502030, SW2, C3/C4 NFC, carte 24 × 45, boîte 28 × 50 × 12). La liste
+> à jour de la V5 est `hardware/fab/BOM.csv` (+ `hardware/fab/jlc/` pour JLC) ; les
+> achats retenus sont au §7. « AE1 » désigne ici l'antenne **LoRa** externe, pas
+> l'ancienne bobine NFC.
+
 # MeshTag — Sourcing BOM (prototypes FR/EU, relevé du 2026-11-13 ; achats finaux en §7)
 
 Les prix et URL ci-dessous viennent de pages consultées le 2026-11-13, ou d'extraits de résultats de recherche quand c'est indiqué. Tout ce qui n'a pas été vérifié directement est marqué **[NON VÉRIFIÉ]**. Pour la conversion, j'ai pris **1 USD ≈ 0,86 €** **[NON VÉRIFIÉ]** : c'est une hypothèse, pas un taux relevé.

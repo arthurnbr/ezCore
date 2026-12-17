@@ -4,12 +4,14 @@
 Usage (from anywhere):  python3 tools/export_jlc.py
 
 - BOM: one line per LCSC part, columns Comment / Designator / Footprint / LCSC Part #.
-  Parts without an LCSC field (XIAO, Wio, test pads, coil, battery pads) are left out:
+  Parts without an LCSC field (XIAO, Wio, pogo, test pads, battery pads) are left out:
   they are hand-soldered or are bare copper.
+- Top side only: JLC Economic PCBA is single-sided, so the back-side parts (SW1, D1,
+  D2) are left out too and soldered by hand (listed on stdout).
 - CPL: Designator / Mid X / Mid Y / Layer / Rotation, for the same parts, in mm,
-  relative to the drill/place origin. JLC_ROT corrects the few footprints whose
-  KiCad zero orientation differs from JLC's reel orientation (verify in the JLC
-  3D preview before ordering).
+  relative to the drill/place origin. JLC_ROT corrects the footprints whose KiCad
+  zero orientation differs from JLC's (EasyEDA) one (check the pin-1 marks in the JLC
+  placement preview before ordering).
 """
 import csv, os, re, subprocess, sys, zipfile, glob
 
@@ -18,9 +20,12 @@ PCB = os.path.join(ROOT, "MeshTag.kicad_pcb")
 OUT = os.path.join(ROOT, "fab", "jlc")
 
 # Extra rotation (deg) to add for JLC, per footprint name.
+# SOT-23-6: KiCad has pin 1 top-left with the pins in columns, LCSC C7519 has pin 1
+# bottom-left with the pins in rows -> -90 (same as the "^SOT-23" rule of the
+# JLCKicadTools / kicad-jlcpcb-tools rotation databases).
 JLC_ROT = {
+    "SOT-23-6": 270,
     "SW_SPDT_PCM12": 0,
-    "SW_Push_1P1T-SH_NO_CK_KMR2xxG": 0,
 }
 
 
@@ -47,23 +52,29 @@ def gerbers():
     return zpath
 
 
+def _refkey(ref):
+    return re.sub(r"\d", "", ref), int(re.sub(r"\D", "", ref) or 0)
+
+
 def parts():
     import pcbnew
     board = pcbnew.LoadBoard(PCB)
     origin = board.GetDesignSettings().GetAuxOrigin()
-    rows = []
+    rows, hand = [], []
     for fp in board.GetFootprints():
         if fp.IsDNP() or not fp.HasField("LCSC"):
             continue
+        if fp.GetLayer() == pcbnew.B_Cu:
+            hand.append(fp.GetReference())
+            continue
         name = str(fp.GetFPID().GetLibItemName())
         pos = fp.GetPosition()
-        back = fp.GetLayer() == pcbnew.B_Cu
         rot = (fp.GetOrientationDegrees() + JLC_ROT.get(name, 0)) % 360
         rows.append(dict(ref=fp.GetReference(), value=fp.GetValue(), fp=name,
                          lcsc=fp.GetFieldText("LCSC"),
                          x=pcbnew.ToMM(pos.x - origin.x), y=-pcbnew.ToMM(pos.y - origin.y),
-                         layer="Bottom" if back else "Top", rot=rot))
-    return sorted(rows, key=lambda r: (re.sub(r"\d", "", r["ref"]), int(re.sub(r"\D", "", r["ref"]) or 0)))
+                         layer="Top", rot=rot))
+    return sorted(rows, key=lambda r: _refkey(r["ref"])), sorted(hand, key=_refkey)
 
 
 def write_bom(rows):
@@ -91,9 +102,9 @@ def write_cpl(rows):
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
-    rows = parts()
+    rows, hand = parts()
     print("gerbers:", gerbers())
     print("bom:", write_bom(rows))
     print("cpl:", write_cpl(rows))
-    print(len(rows), "placed parts")
-    sys.exit(0)
+    print(len(rows), "parts placed by JLC (top side)")
+    print("back side, hand-soldered (LCSC part numbers in fab/BOM.csv):", ", ".join(hand))

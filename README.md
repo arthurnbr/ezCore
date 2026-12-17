@@ -2,7 +2,8 @@
 
 Compagnon MeshCore autour du **Seeed XIAO nRF52840** + module LoRa **Wio-SX1262**
 (EU868), batterie LiPo **702030 400 mAh** **à côté** de la carte : carte **36 × 24 mm**,
-2 couches, routée, DRC 0 erreur / 0 non-connecté / parité schéma OK.
+2 couches, routée, DRC complète (erreurs + avertissements) **0** / 0 non-connecté /
+parité schéma OK. Prête à commander : voir [Fabrication JLCPCB](#fabrication-jlcpcb).
 Enveloppe électronique + batterie **36 × 45 × 8,36 mm** (USB-C du XIAO dessoudé).
 
 - **Firmware MeshCore officiel** sans modification : le brochage est celui de la
@@ -17,16 +18,21 @@ Enveloppe électronique + batterie **36 × 45 × 8,36 mm** (USB-C du XIAO dessou
 
 > Composants achetés (2026-12) : `docs/bom_sourcing.md` §7.
 
+> **Point ouvert : l'antenne LoRa.** Le Wio la prend sur son IPEX (hors carte) ; la
+> boîte actuelle n'a aucun volume sans métal pour une FPC 868 MHz ni pour son câble.
+> La carte n'en dépend pas (IPEX), la boîte devra changer (baie antenne ou antenne
+> ressort) avant d'être imprimée en série.
+
 ## Disposition
 
 ```
   face AVANT (vue de face)
   ┌─────────────────────────────── 36 ───────────────────────────────┐
-  │ R1 R2  ○ ○ ○ ○ queues du pogo   U3 C1 C2                          │
+  │ R1 R2  □ ○ ○ ○ queues du pogo   U3 C1 C2                          │
   │ ┌─ Wio-SX1262 ─┐ ┌──────────── XIAO nRF52840 (tourné 90°) ──────┐ │
   │ │ U2 (IPEX)    │T│ USB (dessoudé)                  antenne BLE ►│ │ 24
   │ └──────────────┘P│                                              │ │
-  │   [SW3 ▼]     C5 └──────────────────────────────────────────────┘ │
+  │   [SW3 ▼]  C5 C6 └──────────────────────────────────────────────┘ │
   └───────────────────────────────────────────────────────────────────┘
      1 mm
   ┌───────────────────────────────────────────────────┐ ┌──────┐
@@ -34,14 +40,15 @@ Enveloppe électronique + batterie **36 × 45 × 8,36 mm** (USB-C du XIAO dessou
   └───────────────────────────────────────────────────┘ └──────┘ porte-clés
   dos, sur l'axe x = 0 : pogo J5 horizontal le long du bord haut ; D1 (rouge) et
         D2 (verte) à mi-chemin ; bouton SW1 le long du bord bas (= mi-hauteur de l'appareil) ;
-        SWD TP1-4, BT1 (fils batterie)
+        points de test V R D C G (TP7 3V3, TP1 RST, TP2 SWDIO, TP3 SWCLK, TP4 GND),
+        BT1 (fils batterie, « + » = pastille carrée), pastilles 19/20 du XIAO traversantes
 ```
 
 | Couche (Z) | Épaisseur | Contenu |
 |---|---|---|
 | Composants avant | 3,27 mm | XIAO (le plus haut, sans son USB-C), Wio 2,96 |
 | PCB | 1,0 mm | FR4 2 couches |
-| Dos | 4,09 mm | pogo (bouton 1,9, LED 0,46) |
+| Dos | 4,09 mm | pogo (bouton 1,99, LED 0,54) |
 | **Total** | **8,36 mm** | 9,55 mm si l'USB-C du XIAO reste soudé |
 
 La batterie (7,0 mm) est à côté, entre z = −3,09 et +3,92 : sa face arrière est
@@ -54,13 +61,16 @@ La batterie (7,0 mm) est à côté, entre z = −3,09 et +3,92 : sa face arrièr
 - **Bouton** au dos, centré en X, à y = 10,0 : à 0,5 mm du milieu de la hauteur
   totale (carte + batterie).
 - **LED** au dos à (∓2,5 ; 0,5), à mi-chemin entre le pogo et le bouton : le doigt
-  sur le bouton ne les cache pas. Elles sont 2,9 mm sous la paroi arrière : guides
+  sur le bouton ne les cache pas. Elles sont 2,85 mm sous la paroi arrière : guides
   de lumière (tubes de la coque).
 - **SW3** sous le Wio, levier vers le bas, **0,5 mm à l'intérieur** du contour de
   carte : invisible et inaccessible boîte fermée. Il sert aux tests et au stockage
   long (coupe BAT−) ; en usage il reste sur ON.
-- **Batterie poussée à gauche** : il reste 6 mm libres à sa droite pour le trou
-  porte-clés, loin des deux antennes (LoRa en haut à gauche, BLE à droite, ≥ 25 mm).
+- **Batterie à 0,4 mm du bord gauche de la carte** (son angle dégage de 0,3 l'angle
+  R 2,6 de la cavité) : il reste 5,6 mm libres à sa droite pour le trou porte-clés,
+  loin des deux antennes (LoRa en haut à gauche, BLE à droite, ≥ 25 mm).
+- **Trous de centrage** H1 (15,9 ; −9,9) et H2 (−15,9 ; 7,6), NPTH Ø 2,2 : 1,0 mm de
+  FR4 jusqu'aux bords.
 
 ## Boîte (enveloppe maximale)
 
@@ -79,9 +89,9 @@ x = −20 à 20 et de y = −14 à 35.
 
 | Élément | Position | Cote |
 |---|---|---|
-| Fenêtre pogo (dos) | centre (0 ; −9,5), axe à 4,5 du haut | 18,4 × 4,4, bouts R 2,2 : nez 18 × 4 du pogo, jeu 0,2 |
-| LED D1 / D2 (dos) | centres (∓2,5 ; 0,5), axe à 14,5 du haut | trous Ø 1,6 au bout de tubes opaques |
-| Bouton SW1 (dos) | centre (0 ; 10,0), axe à 24,0 du haut | pilule 9,0 × 4,4 (trou 9,4 × 4,8) |
+| Fenêtre pogo (dos) | centre (0 ; −9,5), axe à 4,5 du haut | 18,8 × 4,8, bouts R 2,4 : nez 18 × 4 du pogo, jeu 0,4 |
+| LED D1 / D2 (dos) | centres (∓2,5 ; 0,5), axe à 14,5 du haut | trous Ø 1,8 au bout de tubes opaques |
+| Bouton SW1 (dos) | centre (0 ; 10,0), axe à 24,0 du haut | pilule 9,0 × 4,4, dépasse de 0,3 (trou 9,6 × 5,0) |
 | Trou porte-clés | centre (16,2 ; 31,2), à 3,8 des bords | Ø 5 traversant, concentrique à l'angle R 3,8 |
 
 Le trou Ø 5 traverse toute l'épaisseur (10 mm) dans un fût Ø 7 fondu dans l'angle :
@@ -94,10 +104,17 @@ Il prend un anneau brisé ou un mini-mousqueton (fil ≤ 4 mm).
 cd hardware && uv run --python 3.12 --with cadquery python enclosure/gen_case.py --check
 ```
 
-Écrit `MeshTag_Coque_Arriere`, `MeshTag_Coque_Avant` et `MeshTag_Bouton` (`.step`,
-`.stl`) dans le repère du STEP de la carte (ils se posent dessus dans Onshape sans
-déplacement). `--check` croise chaque pièce avec chaque solide de
-`fab/MeshTag_PCB_noUSBC.step` et avec les autres pièces : aucune collision.
+Écrit `MeshTag_Coque_Arriere`, `MeshTag_Coque_Avant` et trois boutons
+`MeshTag_Bouton`, `_court`, `_long` (`.step`, `.stl`) dans le repère du STEP de la
+carte (ils se posent dessus dans Onshape sans déplacement). `--check` croise chaque
+coque et le bouton nominal avec chaque solide de `fab/MeshTag_PCB_noUSBC.step` et
+entre eux : aucune collision. Il ne mesure pas les jeux et ne connaît ni l'antenne
+LoRa, ni les fils, ni l'adhésif.
+
+```bash
+cd hardware/enclosure && uv run --python 3.12 --with cadquery --with matplotlib \
+    --with pyvista python gen_figures.py   # plan coté, coupes, rendus
+```
 
 Deux coques clipsées et un bouton, sans vis ni colle, joint au plan de la face avant
 de la carte :
@@ -107,59 +124,72 @@ de la carte :
 | +5,57 | extérieur de la face avant |
 | +4,57 | intérieur de la face avant (XIAO + 0,3) |
 | +2,2 | haut de la lèvre du bac |
-| +1,8 | haut des pions de centrage |
 | +1,0 | **plan de joint** = face avant de la carte |
+| +0,9 | bout des pions de centrage (dans la carte) |
 | 0 | face arrière de la carte |
-| −2,04 | bout du poussoir du bouton (KMR2 à −1,99) |
+| −2,04 | bout du poussoir du bouton nominal (KMR2 à −1,99) |
 | −3,39 | intérieur du dos (batterie + 0,3) |
 | −4,09 | face du pogo |
-| −4,39 | extérieur du dos = dessus du bouton (affleurant) |
+| −4,39 | extérieur du dos |
+| −4,69 | tête du bouton (dépasse de 0,3) |
 
 - **Forme** : 40,0 × 49,0 × 9,96, angles R 3,8, congés 1,5 sur le pourtour des deux
   faces. Parois uniformes 1,2 mm, angles compris (cavité R 2,6) : la lèvre et la peau
   du couvercle font tout le tour sans interruption.
 - **Tenue de la carte** :
-  - **en X/Y** : 2 pions Ø 2,0 du bac traversent les trous non métallisés Ø 2,2 de la
-    carte (H1 en haut à droite, H2 à gauche entre le Wio et BT1) ; le pogo dans sa
-    fenêtre (jeu 0,2) complète. La carte n'a que 0,8 de jeu aux parois, sans contact.
+  - **en X/Y** : 2 pions Ø 1,8 du bac entrent dans les trous non métallisés Ø 2,2 de
+    la carte (H1 en haut à droite, H2 à gauche entre le Wio et BT1). Eux seuls
+    positionnent la carte : le pogo flotte dans sa fenêtre (jeu 0,4). La carte n'a
+    que 0,8 de jeu aux parois, sans contact.
   - **en Z** : elle est pincée entre les appuis du bac (dessous) et les piliers du
     couvercle (dessus). Bac : 2 embases de pions (Ø 3,4 et 2,8) + 4 appuis Ø 2,4
-    (coins libres et centre). Couvercle : 2 piliers percés qui reçoivent le bout des
-    pions + 1 pilier au coin haut gauche, et 3 cales (blindages du Wio et du XIAO,
-    batterie, jeu 0,1).
+    (coins libres et centre, loin des pastilles traversantes 19/20 du XIAO).
+    Couvercle : 2 piliers pleins au-dessus des pions + 1 pilier au coin haut gauche,
+    et 2 cales sur les blindages du Wio et du XIAO (jeu 0,1). Rien n'appuie sur la
+    batterie.
   - **efforts du dock** : l'aimant tire le pogo vers l'extérieur → la carte appuie
     sur les appuis du bac ; les ressorts des pointes poussent vers l'intérieur → les
     piliers du couvercle reprennent.
-- **Pogo** : la fenêtre (18,4 × 4,4) épouse le nez du J5 (18 × 4, 2 mm de long) avec
-  0,2 de jeu tout autour ; sa collerette de 20 mm reste 1,4 mm sous le dos. La fiche
-  du dock, de même section, s'engage dans le retrait de 0,3 et se centre sur la fenêtre.
-- **Bouton pilule** (pièce séparée, même rayon que la fenêtre du pogo) : tête
-  9,0 × 4,4 affleurante, bord arrondi 0,4 ; collerette intérieure 11,0 × 5,2 × 0,6
-  qui l'empêche de sortir ; poussoir Ø 2,0 à 0,05 mm du KMR2. Il ne peut pas tourner
-  (forme pilule) et ne bouge que de 0,05 mm à vide. À imprimer dans une autre
-  couleur pour le contraste.
-- **LED** : deux tubes opaques Ø 2,8 sous les LED, trou Ø 1,6 traversant (à remplir
-  de résine transparente ou d'un jonc Ø 1,5).
+- **Pogo** : la fenêtre (18,8 × 4,8) entoure le nez du J5 (18 × 4, 2 mm de long) avec
+  0,4 de jeu tout autour ; sa collerette de 20 mm reste 1,3 mm sous le dos. La fiche
+  du dock s'engage dans le retrait de 0,3 ; ce sont les aimants qui l'alignent.
+- **Bouton pilule** (pièce séparée, même forme que la fenêtre du pogo) : tête
+  9,0 × 4,4 qui dépasse de 0,3 (bord arrondi 0,4), jeu 0,3 autour ; collerette
+  intérieure 11,0 × 5,2 × 0,6 qui l'empêche de sortir. Le KMR221 n'a que
+  0,25 ± 0,1 de course et chaque pièce MJF ± 0,3 : trois variantes de poussoir,
+  `MeshTag_Bouton` (0,05 du KMR2), `_court` (0,20) et `_long` (0,05 d'appui). Les
+  imprimer toutes (0,08 cm³ chacune), garder celle qui clique sans être enfoncée au
+  repos (sinon : arrêt après 3 s, ou CLI de secours au démarrage). Il ne peut pas
+  tourner (forme pilule). À imprimer dans une autre couleur pour le contraste.
+- **LED** : deux tubes opaques Ø 2,8 qui s'arrêtent 0,1 au-dessus des LED, trou
+  Ø 1,8 traversant (à remplir de résine époxy transparente).
 - **Batterie** : poche avec butées à gauche et en bas (jeu 0,3), nervure côté carte
-  (ouverte au droit de la collerette du bouton), fût du porte-clés à droite. Mousse
-  adhésive double face au fond. Les fils vont du côté PCM (gauche) aux pastilles BT1.
+  (ouverte au droit de la collerette du bouton), fût du porte-clés à droite (0,3).
+  0,65 au-dessus et 0,3 dessous : marge de gonflement ≈ 13 %, donc **adhésif double
+  face fin (≤ 0,1 mm), pas de mousse**. Les fils vont du côté PCM (gauche) aux
+  pastilles BT1. Mesurer la pile reçue (épaisseur, sortie des fils) avant de figer
+  la poche : si ses fils sortent par le petit côté, il faut ≥ 3 mm en bout de pile.
 - **Fermeture** : la lèvre du bac (0,55 × 1,2, côté intérieur de la paroi) entre
   dans la peau du couvercle (jeu 0,1). 4 bourrelets R 0,3 (2 par grand côté, à
-  y = −1 et 22) clipsent dans des gorges R 0,35 : 0,2 mm de serrage. **Ouverture** :
-  encoche 6 × 0,8 au milieu du bord bas, un ongle ou une spatule fait levier.
-  Si ça ne tient pas assez : une goutte de colle cyanoacrylate sur la lèvre.
+  y = −1 et 22) clipsent dans des gorges R 0,35 : 0,2 mm de serrage, sous la
+  tolérance MJF : **à valider sur une première impression** avant la série.
+  **Ouverture** : encoche 6 × 0,8 au milieu du bord bas, un ongle ou une spatule
+  fait levier. Si ça ne tient pas assez : une goutte de colle cyanoacrylate sur la lèvre.
 - **Impression** : PA12 MJF (JLC3DP) teinté noir de préférence (clips durables,
-  finition mate). En FDM : buse 0,4, couches 0,12, coque arrière dos sur le plateau,
-  couvercle face avant sur le plateau, bouton tête sur le plateau. La résine SLA
-  standard casse au clipsage.
-- **Montage** : souder les fils de la batterie sur BT1 ; poser le bouton dans son
-  trou (collerette à l'intérieur) ; poser la carte sur les pions (pogo dans sa
-  fenêtre), puis la batterie ; clipser le couvercle.
+  finition mate). Le FDM (buse 0,4) ne sert qu'à un essai de forme : la peau au fond
+  des gorges (0,3) et la lèvre (0,55) n'y sortent pas. La résine SLA standard casse
+  au clipsage.
+- **Montage** : souder J5 carte posée dans le bac (le bac sert de gabarit) ; souder
+  les fils de la batterie sur BT1 (dénudés ≤ 1,5 mm, arrivant par la gauche, x < −13,5,
+  sous la carte : la pastille + est à 0,5 de l'embase du pion H2, la − à 0,7 de la
+  nervure) ; poser le bouton dans son trou (collerette à
+  l'intérieur) ; poser la carte sur les pions, puis la batterie ; clipser le couvercle.
 
 Plan coté (faces avant/arrière, coupe, tranche) : `hardware/fab/MeshTag_cotes.svg`
-(`.png`). Modèles pour Onshape : `hardware/fab/MeshTag_PCB_noUSBC.step` (carte + composants
-+ batterie, sans l'USB-C du XIAO) et `hardware/fab/MeshTag_PCB.step` (complet).
-Repère KiCad : carte entre z = 0 (dos) et z = 1,0 (face avant).
+(`.png`) ; coupes `enclosure/MeshTag_Coupes.png` ; rendus `enclosure/MeshTag_Boitier.png`.
+Modèles pour Onshape (`tools/export_step.py`) : `hardware/fab/MeshTag_PCB_noUSBC.step`
+(carte + composants + batterie, sans l'USB-C du XIAO) et `hardware/fab/MeshTag_PCB.step`
+(complet). Repère KiCad : carte entre z = 0 (dos) et z = 1,0 (face avant).
 
 ## Marche / arrêt (firmware MeshCore officiel)
 
@@ -173,8 +203,11 @@ Le firmware `Xiao_nrf52_companion_radio_ble` le gère déjà
 | Double appui | envoi d'un advert |
 | Appui long dans les 8 s après le démarrage | CLI de secours |
 
-À l'arrêt, la charge continue (le BQ25101 est matériel). Le firmware officiel
-n'allume pas nos LED D1/D2 : le retour visuel demande une variante maison.
+À l'arrêt, la charge continue (le BQ25101 est matériel). Mais **poser l'appareil éteint
+sur le dock le rallume** : l'arrivée de VBUS fait redémarrer un nRF52840 en System OFF,
+et il reste allumé une fois retiré. Le firmware officiel n'allume pas nos LED D1/D2 :
+le retour visuel (et un retour en System OFF après un réveil par VBUS) demande une
+variante maison.
 
 ## Architecture électrique
 
@@ -194,13 +227,26 @@ Brochage = variante MeshCore **`Xiao_nrf52`** (`Xiao_nrf52_companion_radio_ble`)
 | MISO | 2 | 10 | D9 | P1.14 | SPI_MISO |
 | MOSI | 3 | 11 | D10 | P1.15 | SPI_MOSI |
 
-- **LED actives à l'état bas** (3V3 → R 470 Ω → anode, cathode → GPIO) : éteintes
+- **LED actives à l'état bas** (3V3 → R → anode, cathode → GPIO) : éteintes
   quand le firmware officiel laisse D6/D7 au repos haut (il y déclare l'I2C).
+  R1 = 330 Ω (rouge, ≈ 4 mA), R2 = 1 kΩ (verte InGaN, ≈ 0,6 mA) : même luminosité
+  perçue ; le firmware maison doit mettre D6/D7 en sortie « high drive ».
   Les piloter demande un firmware maison ; le firmware officiel utilise les LED du XIAO.
-- **U3 USBLC6-2SC6** : ESD sur D+/D−/VBUS du pogo (contacts exposés).
-- **SW3** coupe la batterie **côté masse** (BAT− ↔ GND) ; sur OFF, pas de charge.
-- **TP1–TP4** (dos) : RST / SWDIO / SWCLK / GND. **TP5/TP6** (avant) : D+/D−.
-- **Antenne LoRa** hors carte, sur l'IPEX du Wio (FPC 868 MHz, voir `docs/`).
+- **U3 USBLC6-2SC6** : ESD sur D+/D−/VBUS du pogo (contacts exposés). Il ne limite
+  pas les surtensions de branchement sur VBUS (conduit à ≥ 6 V, nRF52840 VBUS
+  max 5,8 V) : à vérifier à l'oscilloscope en posant / retirant le dock.
+- **SW3** coupe la batterie **côté masse** : BT1 BAT− sur le **commun (broche 2)**,
+  GND sur la broche 1. Position 1-2 = ON, 2-3 = OFF (batterie isolée, pas de charge).
+  Avant de brancher la batterie : continuité BAT− ↔ GND au multimètre pour repérer
+  le sens ON du levier.
+- **Pastilles 19 (VBATT) et 20 (GND) du XIAO traversantes** (Ø 0,6) : elles se soudent
+  au fer par le dos, sans plaque chauffante. Les pastilles SWD 15-18, sous le module,
+  restent CMS (plaque chauffante ou air chaud) : utiles seulement pour TP1-TP3.
+- **Points de test** au dos, marqués V R D C G : TP7 3V3 (VTref de la sonde), TP1 RST,
+  TP2 SWDIO, TP3 SWCLK, TP4 GND. **TP5/TP6** (avant, sous l'USB-C retiré) : D+ (marqué)
+  / D−.
+- **Antenne LoRa** hors carte, sur l'IPEX du Wio (FPC 868 MHz, voir `docs/`). Le pad 9
+  (ANT) du Wio reste sans pâte : l'IPEX est utilisé.
 
 ### Pogo et USB
 
@@ -212,8 +258,9 @@ Brochage = variante MeshCore **`Xiao_nrf52`** (`Xiao_nrf52_companion_radio_ble`)
   contact est mort (diode + P-MOS du XIAO).
 - **USB-C du XIAO dessoudé** : le XIAO n'expose D+/D− que sur son USB-C (via
   R10/R11 33 Ω). Fil émaillé 0,1 mm : pad A6 ou B6 (D+) → `TP5`, A7 ou B7 (D−) → `TP6`.
-- **Batterie** : JST-PH coupé, fils sur `BT1` (BAT+ / BAT−, au dos, coin bas gauche,
-  au-dessus de la bande PCM). Charge BQ25101 50/100 mA (≤ 0,25C).
+- **Batterie** : JST-PH coupé, fils sur `BT1` (au dos, coin bas gauche, au-dessus de
+  la bande PCM) : rouge sur la pastille **carrée marquée +**, noir sur « − ». Une pile
+  inversée détruit le XIAO. Charge BQ25101 100 mA (0,25C).
 
 ## Fabrication JLCPCB
 
@@ -221,39 +268,78 @@ Brochage = variante MeshCore **`Xiao_nrf52`** (`Xiao_nrf52_companion_radio_ble`)
 cd hardware && python3 tools/export_jlc.py   # → fab/jlc/ (gerbers zip, BOM, CPL)
 ```
 
-2 couches, 1,0 mm, pistes 0,2 (alim 0,35), isolation 0,15, vias 0,3/0,6 tentés.
-JLC pose les **10 CMS** ci-dessous. **U1, U2, J5, BT1** sont soudés à la main
-(pas de champ `LCSC`). Les pastilles du XIAO sous le module (SWD, batterie)
-demandent une plaque chauffante ou de la pâte + air chaud.
+**Fichiers à envoyer** : `hardware/fab/jlc/MeshTag_gerbers.zip`, puis pour l'assemblage
+`MeshTag_BOM_JLC.csv` et `MeshTag_CPL_JLC.csv`. Aucun autre dossier du dépôt n'est un
+jeu de fabrication.
+
+Options de commande (PCB) : 2 couches, **épaisseur 1,0 mm**, FR4, HASL sans plomb ou
+ENIG, vernis vert ou noir, « Remove Order Number » conseillé (carte petite et dense).
+Assemblage : **PCBA Economic, Top side** seulement.
+
+2 couches, pistes 0,2 (alim 0,35), isolation 0,15, vias 0,3/0,6 tentés, 13+ vias de
+couture GND, ≥ 0,2 de vernis entre un via et une pastille brasée. JLC pose les
+**8 CMS de la face avant** :
 
 | Réf | Valeur | LCSC | MPN | Type JLC |
 |---|---|---|---|---|
-| C1 | 10 µF 6,3 V X5R 0402 | C15525 | Samsung CL05A106MQ5NUNC | base |
+| C1, C6 | 10 µF 6,3 V X5R 0402 | C15525 | Samsung CL05A106MQ5NUNC | base |
 | C2, C5 | 100 nF 16 V X7R 0402 | C1525 | Samsung CL05B104KO5NNNC | base |
-| R1, R2 | 470 Ω 1 % 0402 | C25117 | UNI-ROYAL 0402WGF4700TCE | base |
-| D1 | LED rouge 0402 (**au dos**) | C25503345 | XINGLIGHT XL-1005SURC | étendu |
-| D2 | LED verte 0402 (**au dos**) | C965793 | XINGLIGHT XL-1005UGC | étendu |
-| SW1 | bouton KMR2 2 N (**au dos**) | C72443 | C&K KMR221GLFS | étendu |
+| R1 | 330 Ω 1 % 0402 | C25104 | UNI-ROYAL 0402WGF3300TCE | base |
+| R2 | 1 kΩ 1 % 0402 | C11702 | UNI-ROYAL 0402WGF1001TCE | base |
 | SW3 | interrupteur coulissant 0,3 A | C221841 | C&K PCM12SMTR | étendu |
-| U3 | ESD USB | C7519 | ST USBLC6-2SC6 | étendu |
+| U3 | ESD USB (SOT-23-6, rotation CPL 270) | C7519 | ST USBLC6-2SC6 | étendu |
 
-SW1, D1 et D2 sont les seules pièces CMS au dos : assemblage JLC double face, ou
-soudure à la main (LED 0402 : pâte + air chaud) pour rester en simple face.
+Dans l'aperçu de placement JLC, vérifier que la broche 1 de **U3** tombe sur le
+triangle de sérigraphie (coin haut gauche, côté pogo) : la rotation SOT-23-6 est
+corrigée de −90° comme dans les bases de rotation JLC usuelles.
+
+**À souder à la main** (commander chez LCSC avec les références de `fab/BOM.csv`) :
+
+| Réf | Pièce | Où | LCSC |
+|---|---|---|---|
+| U1 | XIAO nRF52840 (USB-C dessoudé) | avant | — |
+| U2 | Wio-SX1262 | avant | — |
+| SW1 | KMR221GLFS | dos | C72443 |
+| D1 / D2 | XL-1005SURC rouge / XL-1005UGC verte, 0402 | dos | C25503345 / C965793 |
+| J5 | pogo magnétique 4P | dos (THT) | — |
+| BT1 | fils de la LiPo | dos | — |
+
+Ordre d'assemblage :
+1. Carte reçue de JLC (face avant peuplée). Si l'on veut les pastilles SWD 15-18 du
+   XIAO : poser U1 avec de la pâte sur la plaque chauffante **avant** tout composant
+   du dos (le dos doit être nu et plat).
+2. U1 et U2 au fer par leurs créneaux ; pastilles 19/20 du XIAO par les trous, au dos.
+   Les pastilles de SW3 sont à 0,2 mm sous les créneaux 4/5/7 du Wio : un ruban
+   Kapton sur SW3 pendant la soudure du Wio évite un pont (SCK, RST ou GND sur SW3).
+3. Dos : SW1, D1, D2 (cathode côté point de sérigraphie), puis J5 (carte posée dans
+   le bac du boîtier comme gabarit).
+4. Fils émaillés D+ / D− (TP5 marqué D+, TP6).
+5. SW3 : repérer ON au multimètre (BAT− ↔ GND), puis souder la batterie (rouge sur +).
 
 ## Régénérer
 
 ```bash
 cd hardware && export KIPRJMOD="$PWD"
-python3 tools/gen_sch.py                     # schéma (ERC 0/0)
+python3 tools/gen_sch.py                     # schéma
+kicad-cli sch erc --severity-all --exit-code-violations MeshTag.kicad_sch
 kicad-cli sch export netlist --format kicadsexpr -o MeshTag.net MeshTag.kicad_sch
 python3 tools/build_pcb.py                   # placement, contour, keep-outs, règles
-bash   tools/route_pcb.sh                    # Freerouting, plans GND, DRC
-kicad-cli pcb export step --subst-models --force -o fab/MeshTag_PCB.step MeshTag.kicad_pcb
-uv run --python 3.12 --with cadquery python tools/gen_3d_models.py   # STEP sans fournisseur
+bash   tools/route_pcb.sh                    # Freerouting, vias, plans GND, DRC complète (échoue si ≠ 0)
+uv run --python 3.12 --with cadquery python tools/gen_3d_models.py   # STEP sans fournisseur (si modifiés)
+python3 tools/export_step.py                 # fab/MeshTag_PCB.step + _noUSBC.step
+python3 tools/export_jlc.py                  # fab/jlc/
+bash   tools/export_docs.sh                  # fab/schematic.png, render_top/bottom.png
+(cd enclosure && uv run --python 3.12 --with cadquery python gen_case.py --check)
+(cd enclosure && uv run --python 3.12 --with cadquery --with matplotlib --with pyvista python gen_figures.py)
 ```
 
+Freerouting n'est pas déterministe : chaque routage donne un tracé différent, toujours
+validé par la DRC complète. Fermer le PCB dans KiCad avant de régénérer (sinon un
+enregistrement depuis KiCad écrase le nouveau fichier).
+
 Dépendances : KiCad 10 (`kicad-cli`, module `pcbnew`), Java, Freerouting 2.6
-(`FREEROUTING_JAR`, défaut `~/.local/share/freerouting/freerouting.jar`).
+(`FREEROUTING_JAR`, défaut `~/.local/share/freerouting/freerouting.jar`), `uv`,
+`rsvg-convert`.
 
 ## Arborescence
 
@@ -261,9 +347,12 @@ Dépendances : KiCad 10 (`kicad-cli`, module `pcbnew`), Java, Freerouting 2.6
 hardware/
 ├── MeshTag.kicad_pro / .kicad_sch / .kicad_pcb / .net
 ├── lib/MeshTag.kicad_sym, lib/MeshTag.pretty/, lib/3dmodels/   (projet autonome)
-├── tools/  gen_sch.py · build_pcb.py · route_pcb.sh · export_jlc.py · gen_3d_models.py
-├── fab/    jlc/ · BOM.csv · schematic.png · render_*.png · MeshTag_PCB*.step
-└── enclosure/   gen_case.py → MeshTag_Coque_Arriere / _Avant (.step, .stl)
+├── tools/  gen_sch.py · build_pcb.py · route_pcb.sh · gen_3d_models.py
+│           export_step.py · export_jlc.py · export_docs.sh
+├── fab/    jlc/ (seul jeu de fabrication) · BOM.csv · schematic.png · render_top/bottom.png
+│           MeshTag_PCB*.step · MeshTag_cotes.svg/.png
+└── enclosure/   gen_case.py → MeshTag_Coque_Arriere / _Avant, MeshTag_Bouton[_court|_long] (.step, .stl)
+                 gen_figures.py → MeshTag_Coupes.png, MeshTag_Boitier.png, fab/MeshTag_cotes.*
 ```
 
 ## Modèles 3D

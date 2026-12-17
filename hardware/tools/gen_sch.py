@@ -89,6 +89,7 @@ ROWS = [
         "5": "LORA_RST", "6": "LORA_NSS", "7": "GND", "8": "+3V3",
         "9": "ANT", "10": "GND", "11": "LORA_BUSY", "12": "LORA_DIO1"}),
     ("C5", "C", 262, 150, {"1": "+3V3", "2": "GND"}),       # Wio VCC decoupling
+    ("C6", "C", 243, 150, {"1": "+3V3", "2": "GND"}),       # Wio VCC bulk (TX 22 dBm ~125 mA)
     # ---- POWER / decoupling (left) ----
     ("C1", "C", 70, 150, {"1": "+3V3", "2": "GND"}),
     ("C2", "C", 85, 150, {"1": "+3V3", "2": "GND"}),
@@ -102,8 +103,9 @@ ROWS = [
     ("R2", "R", 85, 120, {"1": "+3V3", "2": "LED_G_A"}),
     # ---- BATTERY + switch (bottom-left) ----
     # Low-side cut: BAT+ stays on VBATT, SW3 opens BAT- from GND.
+    # PCM12: pin 2 (B) is the common; POS.1 bridges 1-2 (= ON), POS.2 bridges 2-3 (OFF).
     ("BT1", "LiPo_1S", 60, 185, {"1": "VBATT", "2": "BAT_N"}),
-    ("SW3", "SW_SPDT", 95, 185, {"1": "GND", "3": "BAT_N", "2": "NC_sw"}),
+    ("SW3", "SW_SPDT", 95, 185, {"2": "BAT_N", "1": "GND", "3": "NC_sw"}),
     # ---- CHARGE / USB (right) ----
     ("J5", "Pogo_4P", 290, 160, {"1": "VBUS", "2": "GND", "3": "USB_DP", "4": "USB_DM"}),
     # ESD on the exposed pogo contacts (I/O1 = pins 1+6, I/O2 = pins 3+4).
@@ -112,10 +114,11 @@ ROWS = [
     ("TP5", "TestPoint", 345, 160, {"1": "USB_DP"}),
     ("TP6", "TestPoint", 355, 160, {"1": "USB_DM"}),
     # ---- SWD / test (top-right) ----
-    ("TP1", "TestPoint", 300, 70, {"1": "RST_MCU"}),
-    ("TP2", "TestPoint", 307, 70, {"1": "SWDIO"}),
-    ("TP3", "TestPoint", 314, 70, {"1": "SWCLK"}),
-    ("TP4", "TestPoint", 321, 70, {"1": "GND"}),
+    ("TP1", "TestPoint", 290, 75, {"1": "RST_MCU"}),
+    ("TP2", "TestPoint", 306, 75, {"1": "SWDIO"}),
+    ("TP3", "TestPoint", 322, 75, {"1": "SWCLK"}),
+    ("TP4", "TestPoint", 338, 75, {"1": "GND"}),
+    ("TP7", "TestPoint", 354, 75, {"1": "+3V3"}),   # VTref for an SWD probe
 ]
 
 # PWR_FLAGs so every supply net is driven (ERC clean).
@@ -124,7 +127,7 @@ PWR_FLAGS = [("+3V3", 40, 150), ("GND", 40, 165), ("VBATT", 40, 180),
 
 # Explicit no-connects (pins intentionally unused).
 # U1 21/22 = NFC1/NFC2 pads: NFC not fitted (no free copper area facing the phone).
-NO_CONNECT = [("U2", "9"), ("SW3", "2"), ("U1", "21"), ("U1", "22")]
+NO_CONNECT = [("U2", "9"), ("SW3", "3"), ("U1", "21"), ("U1", "22")]
 
 # Block annotations: (text, x, y).
 NOTES = [
@@ -135,7 +138,7 @@ NOTES = [
     ("Batterie LiPo 702030 400 mAh (PCM) + coupure BAT-", 55, 175),
     ("Charge + flash UF2 + serie USB (pogo 4 pts, broche 1 cote aimant N)", 275, 140),
     ("U3 : ESD USB au plus pres de J5 (contacts exposes)", 275, 145),
-    ("Points de test SWD / RST", 290, 62),
+    ("Points de test SWD / RST + 3V3 (VTref sonde)", 290, 62),
     ("TP5/TP6 : D+/D- vers l'USB du XIAO, fil emaille 0,1 mm", 300, 178),
     ("USB-C du XIAO dessoude : D+ = pad A6 ou B6, D- = pad A7 ou B7", 300, 184),
     ("(le XIAO n'expose D+/D- que sur son USB-C, via R10/R11 33R)", 300, 190),
@@ -145,7 +148,7 @@ NOTES = [
     ("Pogo J5 : VBUS -> broche 5V du XIAO = entree chargeur BQ25101 + detection USB nRF52840.", 40, 228),
     ("Pogo J5 : D+/D- -> USB du XIAO (UF2, serie CDC, 1200 bauds -> bootloader).", 40, 234),
     ("Hors dock, VBUS du pogo est mort : diode D1 + P-MOS Q1 du XIAO, pas de retour batterie.", 40, 240),
-    ("SW3 OFF : batterie isolee, pas de charge. Etat de charge lisible sur P0.17 (~CHG).", 40, 246),
+    ("SW3 : commun = broche 2 (BAT-) ; ON = 1-2 (GND), OFF = 2-3 : batterie isolee, pas de charge. ~CHG sur P0.17.", 40, 246),
     ("Antenne LoRa FPC 868 MHz sur l'IPEX de U2 (hors PCB). Bouton : pull-up interne nRF.", 40, 252),
 ]
 
@@ -222,6 +225,7 @@ def main():
     FP = {
         "U1": "XIAO-nRF52840-SMD", "U2": "Wio-SX1262-Module",
         "C1": "C_0402_1005Metric", "C2": "C_0402_1005Metric", "C5": "C_0402_1005Metric",
+        "C6": "C_0402_1005Metric",
         "SW1": "SW_Push_1P1T-SH_NO_CK_KMR2xxG", "SW3": "SW_SPDT_PCM12",
         "BT1": "Batt_WirePads_2x", "J5": "MagPogo_4P_P2.54mm_THT",
         "D1": "LED_0402_Red_XL-1005SURC", "D2": "LED_0402_Green_XL-1005UGC",
@@ -229,20 +233,25 @@ def main():
         "TP1": "TestPoint_Pad_1.0x1.0mm", "TP2": "TestPoint_Pad_1.0x1.0mm",
         "TP3": "TestPoint_Pad_1.0x1.0mm", "TP4": "TestPoint_Pad_1.0x1.0mm",
         "TP5": "TestPoint_Pad_1.0x1.0mm", "TP6": "TestPoint_Pad_1.0x1.0mm",
+        "TP7": "TestPoint_Pad_1.0x1.0mm",
     }
     # Value + JLC assembly fields per reference (BOM/CPL for JLCPCB PCBA).
     _lc = lambda lcsc, mpn, mfr: (("LCSC", lcsc), ("MPN", mpn), ("Manufacturer", mfr))
     _hand = (("JLC", "Non assemblé par JLC - soudé à la main"),)
     _dnp = lambda mpn: (("MPN", mpn), ("Manufacturer", "Seeed Studio")) + _hand
+    # Back-side parts: JLC Economic PCBA is single-sided, so they are hand-soldered.
+    _back = (("JLC", "Dos : non assemblé par JLC (PCBA économique simple face) - soudé à la main"),)
     BOM = {
         "C1": ("10uF 6.3V X5R", _lc("C15525", "CL05A106MQ5NUNC", "Samsung Electro-Mechanics")),
         "C2": ("100nF 16V X7R", _lc("C1525", "CL05B104KO5NNNC", "Samsung Electro-Mechanics")),
         "C5": ("100nF 16V X7R", _lc("C1525", "CL05B104KO5NNNC", "Samsung Electro-Mechanics")),
-        "R1": ("470R 1%", _lc("C25117", "0402WGF4700TCE", "UNI-ROYAL")),
-        "R2": ("470R 1%", _lc("C25117", "0402WGF4700TCE", "UNI-ROYAL")),
-        "D1": ("XL-1005SURC (rouge)", _lc("C25503345", "XL-1005SURC", "XINGLIGHT")),
-        "D2": ("XL-1005UGC (vert)", _lc("C965793", "XL-1005UGC", "XINGLIGHT")),
-        "SW1": ("KMR221GLFS", _lc("C72443", "KMR221GLFS", "C&K")),
+        "C6": ("10uF 6.3V X5R", _lc("C15525", "CL05A106MQ5NUNC", "Samsung Electro-Mechanics")),
+        # Red (Vf ~2.0 V) ~4 mA, green InGaN (Vf ~2.7 V) ~0.6 mA: similar perceived brightness.
+        "R1": ("330R 1%", _lc("C25104", "0402WGF3300TCE", "UNI-ROYAL")),
+        "R2": ("1k 1%", _lc("C11702", "0402WGF1001TCE", "UNI-ROYAL")),
+        "D1": ("XL-1005SURC (rouge)", _lc("C25503345", "XL-1005SURC", "XINGLIGHT") + _back),
+        "D2": ("XL-1005UGC (vert)", _lc("C965793", "XL-1005UGC", "XINGLIGHT") + _back),
+        "SW1": ("KMR221GLFS", _lc("C72443", "KMR221GLFS", "C&K") + _back),
         "SW3": ("PCM12SMTR", _lc("C221841", "PCM12SMTR", "C&K")),
         "U3": ("USBLC6-2SC6", _lc("C7519", "USBLC6-2SC6", "STMicroelectronics")),
         # Pogo from an AliExpress kit: no LCSC part, so JLC leaves it out.
