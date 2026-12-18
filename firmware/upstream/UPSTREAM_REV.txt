@@ -1,0 +1,17 @@
+Upstream Project: MeshCore
+Origin URL: https://github.com/meshcore-dev/MeshCore.git
+Commit: 0ec9083 (Merge pull request #4057 from DaveMeade/docs/meshage-data-type)
+Vendored Scope:
+  - bin/uf2conv/ (uf2conv.py, uf2families.json)
+  - boards/ (seeed-xiao-afruitnrf52-nrf52840.json, nrf52840_s140_v7*.ld)
+  - lib/ed25519/
+  - lib/nrf52/s140_nrf52_7.3.0_API/
+  - variants/xiao_nrf52/ (variant.h, variant.cpp, XiaoNrf52Board.h/.cpp)
+  - examples/companion_radio/ (DataStore.h/.cpp, MyMesh.h/.cpp)
+  - src/ (core MeshCore radio/crypto/routing + helpers/radiolib SX1262 + helpers/nrf52)
+
+Local Patches (minimal hooks for clean ezCORE subclassing):
+  1. examples/companion_radio/MyMesh.h:
+     - Marked handleCmdFrame(), addToOfflineQueue(), getFromOfflineQueue() as virtual
+     - Changed private -> protected on MyMesh member section so EzMesh can subclass MyMesh
+       cleanly without touching MyMesh.cpp or any core src/ file.
