@@ -5,15 +5,16 @@
 
 Writes ezCORE_Coque_Arriere, ezCORE_Coque_Avant and ezCORE_Bouton (+ _court / _long
 plunger variants) (.step, .stl) in the frame of fab/MeshTag_PCB_noUSBC.step, like V5.
-Each STEP is read back and must be one closed solid. --check also intersects the shells
-and the nominal button with every solid of that STEP and with each other (exit 1 on any
-collision or bad STEP), then prints the smallest gaps to the board and the battery.
+Export and --check are V5's (gen_case.export / check): each STEP is read back and must
+be one closed solid; the shells and the nominal button are intersected with every solid
+of the board STEP and with each other (exit 1 on any collision or bad STEP).
 
 What is shared with V5 (imported from ../enclosure/gen_case.py): board frame, z planes
 (back -4.39, joint 1.0, front 5.57, inner faces -3.39 / 4.57), wall 1.2 / faces 1.0,
 the snap joint (lip 0.55 x 1.2, gap 0.1, beads R 0.3), locating pins H1/H2, posts,
-pads, battery rib and stops, pogo window 18.8 x 4.8 at (0 ; -9.5), LED pipes at
-(-/+2.5 ; 0.5), pill button at (0 ; 10) and its three plunger variants.
+rib and pads, battery rib, pogo window 18.8 x 4.8 at (0 ; -9.5) in the front (dock)
+face, LED pipes at (-/+2.5 ; 1.5), pill button at (0 ; -6.6) and its three plunger
+variants in the back (control) face.
 
 What is new (outside only):
 - plan: rounded rectangle 43.0 x 52.5 whose corners are superellipse quarters
@@ -26,8 +27,9 @@ What is new (outside only):
 - keyring: a Ø 4.6 eyelet set on the diagonal of the bottom-right corner so the corner
   reads as a ring of almost constant width (2.4 at the apex, 2.6 to the flats), edges
   rounded R 0.6 on both faces (no drilled look);
-- front: only the Chirp mark (brand/mark.py), debossed 0.3; back: pogo, two 1.2 light
-  dots flush, pill button 0.2 proud, on the x = 0 axis.
+- front (dock face): the pogo window and nothing else; back (control face), on the
+  x = 0 axis at an 8.1 pitch: pill button 0.2 proud, two 1.2 light dots flush, the
+  Chirp mark (brand/mark.py) debossed 0.3.
 """
 import math
 import os
@@ -68,8 +70,10 @@ NOTCH_W, NOTCH_H = 6.0, 0.7     # opening notch in the front skin, bottom edge, 
 BEADS = V5.BEADS
 KEY_D, KEY_BAR, KEY_WALL = 4.6, 2.4, 1.0   # eyelet Ø, material at the corner apex, boss wall
 KEY_ROUND = 0.6                 # fillet of the eyelet edges on both faces
-MARK_W, MARK_DEPTH = 14.0, 0.3  # Chirp width (stroke 1.44), deboss depth
-MARK_C = (0.0, 8.0)             # optical centre of the front face (2 mm above the middle)
+MARK_W, MARK_DEPTH = 12.0, 0.3  # Chirp width (stroke 1.24), deboss depth
+# Back face, x = 0: button -6.6 -> LEDs 1.5 -> Chirp 9.6, the same 8.1 pitch; 9.6 is also
+# 0.4 above the middle of the box (optical centre).
+MARK_C = (0.0, V5.LEDS[0][1] + (V5.LEDS[0][1] - V5.BTN[1]))
 
 # ---- back side ----
 CAP_PROUD = 0.2
@@ -177,7 +181,8 @@ def key_centre():
 
 
 def chirp(z0, z1):
-    """The Chirp mark (brand/mark.py), MARK_W wide, centred on MARK_C, as a solid."""
+    """The Chirp mark (brand/mark.py), MARK_W wide, centred on MARK_C, as a solid. Mirrored
+    in x: it is read from the back (frequency rising left to right, top up)."""
     gx0, gy0, gx1, gy1 = mark.bbox()
     s = MARK_W / (gx1 - gx0)
     gcx, gcy = (gx0 + gx1) / 2, (gy0 + gy1) / 2
@@ -185,6 +190,7 @@ def chirp(z0, z1):
     spine = cq.Wire.assembleEdges([cq.Edge.makeSpline([V(*p, z0) for p in pts])])
     outline = spine.offset2D(mark.STROKE * s / 2, "arc")[0]
     solid = cq.Solid.extrudeLinear(cq.Face.makeFromWires(outline), cq.Vector(0, 0, z1 - z0))
+    solid = solid.mirror("YZ", V(*MARK_C))
     # offset curves do not survive a STEP round trip (the shell comes back open): NURBS
     return cq.Workplane().add(cq.Shape.cast(BRepBuilderAPI_NurbsConvert(solid.wrapped, True).Shape()))
 
@@ -223,9 +229,7 @@ def build():
         notch = notch.union(cq.Workplane().add(cq.Solid.makeCylinder(NOTCH_H, YC + B + 1 - yb, V(sx * hw, yb, Z_JOINT), down)))
     front = front.cut(notch)
 
-    # ---- back shell features (V5 positions) ----
-    px, py, pl, pw = V5.POGO
-    back = back.cut(pill(px, py, pl, pw, Z_BACK - 1, Z_BI + 1))
+    # ---- back shell = control face (V5 positions): button, light dots, Chirp ----
     bx, by = V5.BTN
     cap_w, cap_h = V5.CAP
     back = back.cut(pill(bx, by, cap_w + 2 * V5.CAP_GAP, cap_h + 2 * V5.CAP_GAP, Z_BACK - 1, Z_BI + 0.01))
@@ -247,17 +251,15 @@ def build():
         b = block(x0, y0, x1, y1, Z_BI - 0.01, Z_JOINT)
         stops = b if stops is None else stops.union(b)
     back = back.union(stops.intersect(prism(WALL / 2, Z_BI - 0.01, Z_JOINT)))   # into the wall, not to the skin
+    back = back.cut(chirp(Z_BACK - 1, Z_BACK + MARK_DEPTH))
 
-    # ---- front shell features (V5) ----
-    for x, y in V5.FRONT_POSTS:
-        front = front.union(cyl(x, y, 1.2, Z_JOINT, Z_FI + 0.01))
+    # ---- front shell = dock face (V5): pogo window only; pillars, rib and pads inside ----
+    px, py, pl, pw = V5.POGO
+    front = front.cut(pill(px, py, pl, pw, Z_FI - 1, Z_FRONT + 1))
     for x, y, r in V5.PINS:
         front = front.union(cyl(x, y, r, Z_JOINT, Z_FI + 0.01))
     for x0, y0, x1, y1, zb_ in V5.FRONT_PADS:
         front = front.union(block(x0, y0, x1, y1, zb_, Z_FI + 0.01))
-
-    # ---- front face: the Chirp, debossed ----
-    front = front.cut(chirp(Z_FRONT - MARK_DEPTH, Z_FRONT + 1))
 
     # ---- keyring eyelet through both shells, edges rounded on the outer faces ----
     hole = cyl(kx, ky, KEY_D / 2, Z_BACK - 1, Z_FRONT + 1)
@@ -287,59 +289,12 @@ def round_key(shell, centre, outside):
     return cq.Workplane().add(shell.val().fillet(KEY_ROUND, [e for e in shell.edges().vals() if on_wall(e)]))
 
 
-# ---------------------------------------------------------------- check
-def check(parts):
-    """Collisions of the shells and the nominal button with the board STEP and each other
-    (the button variants only differ by their plunger length), then smallest gaps."""
-    parts = {k: v for k, v in parts.items() if k not in BTN_GAPS or k == PREFIX + "Bouton"}
-    pcb = cq.importers.importStep(os.path.join(FAB, "MeshTag_PCB_noUSBC.step")).solids().vals()
-    ok = True
-    for name, shell in parts.items():
-        bb = shell.BoundingBox()
-        for s in pcb:
-            sb = s.BoundingBox()
-            if sb.xmax < bb.xmin or sb.xmin > bb.xmax or sb.ymax < bb.ymin or sb.ymin > bb.ymax \
-                    or sb.zmax < bb.zmin or sb.zmin > bb.zmax:
-                continue
-            vol = shell.intersect(s).Volume()
-            if vol > 1e-4:
-                c = s.Center()
-                print(f"  COLLISION {name}: {vol:.4f} mm3 at board ({c.x-OX:.1f}, {-c.y+OY:.1f}, {c.z:.2f})")
-                ok = False
-    names = list(parts)
-    for i, a in enumerate(names):
-        for b in names[i + 1:]:
-            v = parts[a].intersect(parts[b]).Volume()
-            print(f"  {a} / {b} : {v:.4f} mm3")
-            ok &= v < 1e-4
-    # smallest gaps from the shells to the board outline, the battery and the pogo body
-    targets = {
-        "carte": [s for s in pcb if s.BoundingBox().xlen > 30 and s.BoundingBox().zlen < 1.2],
-        "batterie": [s for s in pcb if s.BoundingBox().zlen > 6.5],
-    }
-    for name in (PREFIX + "Coque_Arriere", PREFIX + "Coque_Avant"):
-        for tname, solids in targets.items():
-            g = min(parts[name].distance(s) for s in solids)
-            print(f"  jeu {name} / {tname} : {g:.2f} mm")
-    return ok
-
-
 def main():
     parts = build()
-    ok = True
-    for name, s in parts.items():
-        step = os.path.join(HERE, name + ".step")
-        cq.exporters.export(cq.Workplane().add(s), step)
-        cq.exporters.export(cq.Workplane().add(s), os.path.join(HERE, name + ".stl"), tolerance=0.01, angularTolerance=0.05)
-        bb = s.BoundingBox()
-        # what Onshape will see: the STEP read back must be one closed solid of the same volume
-        read = cq.importers.importStep(step).solids().vals()
-        rt = len(read) == 1 and abs(read[0].Volume() - s.Volume()) < 1e-3 * s.Volume()
-        ok &= rt
-        print(f"{name}: {bb.xlen:.2f} x {bb.ylen:.2f} x {bb.zlen:.2f} mm, {s.Volume()/1000:.2f} cm3, "
-              f"valid={s.isValid()}, STEP {'OK' if rt else 'NOT A SOLID'}")
+    ok = V5.export(parts, HERE)
     if "--check" in sys.argv:
-        ok &= check(parts)
+        ok &= V5.check({k: v for k, v in parts.items() if k not in BTN_GAPS or k == PREFIX + "Bouton"},
+                       (PREFIX + "Coque_Arriere", PREFIX + "Coque_Avant"))
         print("fit OK" if ok else "fit FAILED")
         sys.exit(0 if ok else 1)
 

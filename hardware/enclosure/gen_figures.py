@@ -57,7 +57,7 @@ def cotes(pcb):
     S = 8.0
     BW, BH, BT = G.BOX_W, G.BOX_H, round(G.Z_FRONT - G.Z_BACK, 2)
     zb = -G.Z_BACK                                      # board frame z -> z from the outer back
-    Z = dict(pogo=zb - 4.09, back_in=zb + G.Z_BI, pcb_b=zb, pcb_f=zb + G.Z_JOINT,
+    Z = dict(pogo=zb + G.POGO_TOP, back_in=zb + G.Z_BI, pcb_b=zb, pcb_f=zb + G.Z_JOINT,
              xiao=zb + 4.27, front_in=zb + G.Z_FI, sw1=zb + G.BTN_TOP)
     bx0, by0, bx1, by1 = battery_box(pcb)
     px, py, pl, pw = G.POGO
@@ -98,7 +98,7 @@ def cotes(pcb):
     f2 = lambda x: f"{x:.2f}".replace(".", ",")
     # A. front
     ax, ay = 90, 100
-    text(ax, ay - 50, "A. FACE AVANT (vue de face)", "h")
+    text(ax, ay - 50, "A. FACE AVANT = face dock (vue de face)", "h")
     rect(ax, ay, 0, 0, BW, BH, G.R_OUT, "box")
     rect(ax, ay, u(-18), v(-12), u(18), v(12), 1, "pcb")
     rect(ax, ay, u(bx0), v(by0), u(bx1), v(by1), 1, "bat")
@@ -107,6 +107,11 @@ def cotes(pcb):
     rect(ax, ay, u(-3.3), v(-6.68), u(17.65), v(11.1), 1, "mod")
     rect(ax, ay, u(14.8), v(0.8), u(18), v(7.3), 0, "ble")
     circ(ax, ay, u(kx), v(ky), kd / 2, "hole")
+    rect(ax, ay, u(px - pl / 2), v(py - pw / 2), u(px + pl / 2), v(py + pw / 2), pw / 2, "win")
+    text(ax + BW / 2 * S, ay + v(py) * S + 4, "fenêtre pogo", "s", "middle")
+    hdim(ax, ay, u(-pl / 2), u(pl / 2), v(py - pw / 2) - 0.9, f(pl))
+    vdim(ax, ay, 0, v(py), u(-pl / 2) - 1.5, f"{f(v(py))} (axe)", -1)
+    vdim(ax, ay, v(py - pw / 2), v(py + pw / 2), u(pl / 2) + 1.2, f"{f(pw)}  R {f(pw / 2)}")
     text(ax + u(-11.5) * S, ay + v(-0.5) * S, "Wio", "s", "middle")
     text(ax + u(6.5) * S, ay + v(2.5) * S, "XIAO", "s", "middle")
     text(ax + u((bx0 + bx1) / 2 + 2) * S, ay + v(23.5) * S, "batterie 30 × 20 × 7", "s", "middle")
@@ -123,33 +128,29 @@ def cotes(pcb):
     text(ax + BW * S + 12, ay + v(36) * S, f"trou Ø {f(kd)}", "dt")
     # B. back
     bxo, byo = 560, 100
-    text(bxo, byo - 50, "B. FACE ARRIÈRE (vue de dos, miroir de A)", "h")
+    text(bxo, byo - 50, "B. FACE ARRIÈRE = commandes (vue de dos, miroir de A)", "h")
     rect(bxo, byo, 0, 0, BW, BH, G.R_OUT, "box")
     rect(bxo, byo, u(-18), v(-12), u(18), v(12), 1, "pcb", True)
     rect(bxo, byo, u(bx0), v(by0), u(bx1), v(by1), 1, "bat", True)
-    rect(bxo, byo, u(px - pl / 2), v(py - pw / 2), u(px + pl / 2), v(py + pw / 2), pw / 2, "win", True)
     cw, ch = G.CAP
     rect(bxo, byo, u(G.BTN[0] - cw / 2), v(G.BTN[1] - ch / 2), u(G.BTN[0] + cw / 2), v(G.BTN[1] + ch / 2), ch / 2, "btn", True)
     for (lx, ly), cls in zip(G.LEDS, ("ledr", "ledg")):
         circ(bxo, byo, u(lx), v(ly), 0.9, cls, True)
     circ(bxo, byo, u(kx), v(ky), kd / 2, "hole", True)
     rect(bxo, byo, u(14.8), v(0.8), u(18), v(7.3), 0, "ble", True)
-    text(bxo + BW / 2 * S, byo + v(-14.3) * S + 2, "fenêtre pogo", "s", "middle")
-    text(bxo + (BW - u(G.LEDS[0][0])) * S + 10, byo + v(0.5) * S + 4, "LED R", "s")
-    text(bxo + (BW - u(G.LEDS[1][0])) * S - 10, byo + v(0.5) * S + 4, "LED V", "s", "end")
-    text(bxo + BW / 2 * S, byo + v(G.BTN[1]) * S - 18, "bouton", "s", "middle")
-    hdim(bxo, byo, u(-pl / 2), u(pl / 2), -3, f(pl))
-    vdim(bxo, byo, 0, v(py), BW / 2 + 13, f"{f(v(py))} (axe)")
-    vdim(bxo, byo, v(py - pw / 2), v(py + pw / 2), BW + 3, f"{f(pw)}  R {f(pw / 2)}")
-    vdim(bxo, byo, 0, v(G.BTN[1]), BW / 2 - 6, f"{f(v(G.BTN[1]))} (axe)", -1)
+    ly = G.LEDS[0][1]
+    text(bxo + (BW - u(G.LEDS[0][0])) * S + 10, byo + v(ly) * S + 4, "LED R", "s")
+    text(bxo + (BW - u(G.LEDS[1][0])) * S - 10, byo + v(ly) * S + 4, "LED V", "s", "end")
+    text(bxo + BW / 2 * S, byo + v(G.BTN[1] - ch / 2) * S - 6, "bouton", "s", "middle")
+    vdim(bxo, byo, 0, v(G.BTN[1]), BW / 2 - 7, f"{f(v(G.BTN[1]))} (axe)", -1)
     ledx = abs(G.LEDS[0][0])
-    hdim(bxo, byo, BW / 2 - ledx, BW / 2 + ledx, v(0.5) + 3.0, f(2 * ledx))
-    vdim(bxo, byo, 0, v(G.LEDS[0][1]), BW / 2 + 9, f"{f(v(G.LEDS[0][1]))} (axe LED)")
-    hdim(bxo, byo, 0, BW / 2, v(G.BTN[1]) + 7, f(BW / 2))
+    hdim(bxo, byo, BW / 2 - ledx, BW / 2 + ledx, v(ly) + 3.0, f(2 * ledx))
+    vdim(bxo, byo, 0, v(ly), BW / 2 + 9, f"{f(v(ly))} (axe LED)")
+    hdim(bxo, byo, 0, BW / 2, v(G.BTN[1]) + 4, f(BW / 2))
     hdim(bxo, byo, 0, BW - u(kx), BH + 2.5, f(BW / 2 - kx))
     hdim(bxo, byo, 0, BW, BH + 6, f(BW))
-    text(bxo + BW * S + 12, byo + v(G.BTN[1]) * S - 18, f"bouton pilule {f(cw)} × {f(ch)}, +{f(G.CAP_PROUD)}", "dt")
-    text(bxo + BW * S + 12, byo + v(G.BTN[1]) * S, "LED Ø 1,8 (guides)", "dt")
+    text(bxo + BW * S + 12, byo + v(G.BTN[1]) * S + 4, f"bouton pilule {f(cw)} × {f(ch)}, +{f(G.CAP_PROUD)}", "dt")
+    text(bxo + BW * S + 12, byo + v(ly) * S + 4, "LED Ø 1,8 (guides)", "dt")
     # C. section x = 0
     cx, cy = 90, 610
     text(cx, cy - 25, "C. TRANCHE (coupe à x = 0, haut de l'appareil à gauche)", "h")
@@ -158,22 +159,21 @@ def cotes(pcb):
     add(f'<line class="joint" x1="{cx-10:.1f}" y1="{cy+zc(Z["pcb_f"])*S:.1f}" x2="{cx+BH*S+10:.1f}" y2="{cy+zc(Z["pcb_f"])*S:.1f}"/>')
     rect(cx, cy, v(-12), zc(Z["pcb_f"]), v(12), zc(Z["pcb_b"]), 0, "pcbf", w=BH)
     rect(cx, cy, v(-6.68), zc(Z["xiao"]), v(11.1), zc(Z["pcb_f"]), 0, "mod", w=BH)
-    rect(cx, cy, v(py - 2), zc(Z["pcb_b"]), v(py + 2), zc(Z["pogo"]), 0, "win", w=BH)
+    rect(cx, cy, v(py - 2), zc(Z["pogo"]), v(py + 2), zc(Z["pcb_f"]), 0, "win", w=BH)
     rect(cx, cy, v(G.BTN[1] - 1.4), zc(Z["pcb_b"]), v(G.BTN[1] + 1.4), zc(Z["sw1"]), 0, "mod", w=BH)
     rect(cx, cy, v(G.BTN[1] - ch / 2), zc(Z["back_in"]), v(G.BTN[1] + ch / 2), zc(-G.CAP_PROUD), 0.4, "btn", w=BH)
     rect(cx, cy, v(by0), zc(zb + 3.92), v(by1), zc(zb - 3.08), 0.6, "bat", w=BH)
     for k in ("back_in", "front_in"):
         add(f'<line class="e" x1="{cx:.1f}" y1="{cy+zc(Z[k])*S:.1f}" x2="{cx+BH*S:.1f}" y2="{cy+zc(Z[k])*S:.1f}"/>')
-    text(cx + v(1) * S, cy + zc(4.4) * S, "XIAO", "s")
+    text(cx + v(1) * S, cy + zc(Z["xiao"] - 1.2) * S, "XIAO", "s")
     text(cx + v((by0 + by1) / 2) * S, cy + zc(4.4) * S, "batterie", "s", "middle")
-    text(cx + v(py) * S, cy + BT * S + 16, "pogo", "s", "middle")
+    text(cx + v(py) * S, cy - 6, "pogo", "s", "middle")
     text(cx + v(G.BTN[1]) * S, cy + BT * S + 16, "bouton", "s", "middle")
     X = cx + BH * S + 14
     text(X + 200, cy - 22, "z (mm), depuis le dos ext. :", "dt")
-    rows = [(BT, "face avant ext."), (Z["front_in"], "face avant int."), (Z["xiao"], "haut du XIAO"),
-            (Z["pcb_f"], "joint = face avant PCB"), (Z["pcb_b"], "face arrière PCB"),
-            (Z["back_in"], "dos int."), (Z["pogo"], "face du pogo"), (0.0, "dos ext."),
-            (-G.CAP_PROUD, "tête du bouton")]
+    rows = [(BT, "face avant ext."), (Z["pogo"], "face du pogo (nez)"), (Z["front_in"], "face avant int."),
+            (Z["xiao"], "haut du XIAO"), (Z["pcb_f"], "joint = face avant PCB"), (Z["pcb_b"], "face arrière PCB"),
+            (Z["back_in"], "dos int."), (0.0, "dos ext."), (-G.CAP_PROUD, "tête du bouton")]
     for i, (z, lab) in enumerate(rows):
         text(X + 200, cy - 6 + i * 15, f"{f2(z)} {lab}", "dt")
         add(f'<line class="e" x1="{cx+BH*S:.1f}" y1="{cy+zc(z)*S:.1f}" x2="{X+196:.1f}" y2="{cy-10+i*15:.1f}"/>')

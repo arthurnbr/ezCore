@@ -1,41 +1,53 @@
 #!/usr/bin/env python3
 """ezCORE docks: USB-C in -> magnetic male pogo plug out, two variants from one script.
 
-    cd hardware/dock && uv run --python 3.12 --with cadquery python gen_dock.py [--check] [--tag v5]
+    cd hardware/dock && uv run --python 3.12 --with cadquery python gen_dock.py [--check]
     cd hardware/dock && uv run --python 3.12 --with cadquery --with matplotlib \
-        --with pyvista python gen_dock.py --render [--tag v5]
+        --with pyvista python gen_dock.py --render
 
---tag ezcore (default) fits the branded shell of enclosure_alt/gen_case_alt.py and writes
-ezCORE_*; --tag v5 fits the V5 shell of enclosure/gen_case.py and writes MeshTag_*.
+Fits the ezCORE shell (enclosure_alt/gen_case_alt.py): pogo J5 on the FRONT face (nose
+face z 5.0, window 0.57 deep in the front skin), button / LEDs / mark on the back face.
 Parts (.step, .stl) are in the frame of the mated tag, i.e. the KiCad STEP frame of
 fab/MeshTag_PCB_noUSBC.step and of the shells (X = 130 + x, Y = -110 - y): they drop
 onto the tag in Onshape without any move.
-  *_Dock_Socle    desk dock, a thin superellipse slab (old Canon battery charger): the tag
-                  lies back-down in a shallow nest, the plug under the nest floor, the USB-C
-                  jack captured in the rear band behind the tag, the mark on that band
-  *_Dock_Fond     its snap-in bottom plate: plug posts, jack finger + cradle, ballast, pads
-  *_Nomade_Corps  travel adapter body, held on the tag's back by the pogo magnets
-  *_Nomade_Fond   its snap-in lid (carries the mark)
+  ezCORE_Dock_Socle    desk dock: a thin pebble slab (12.7) with a slot; the tag stands
+                       in it on its pogo edge, leaning back TILT, its pogo face on the
+                       slot's rear wall where the plug nose shows, its control face to
+                       the user; USB-C jack captured in the rear band
+  ezCORE_Dock_Fond     its snap-in bottom plate: plug backstops, jack finger + cradle,
+                       pad recesses, the mark (underneath)
+  ezCORE_Nomade_Corps  travel adapter body, held on the tag's front face by the magnets
+  ezCORE_Nomade_Fond   its snap-in lid (carries the mark)
 --check intersects, in mated position, each part with the male plug STEP, the USB-C jack
-STEP, the tag shells + nominal button and each other, measures the clearance to the
-button, checks that the plug nose meets the J5 face of the board STEP within 0.05 mm and
-that each STEP reads back as one solid. Exits 1 on failure.
---render writes <prefix>Dock.png and <prefix>Nomade.png (mated + exploded).
+STEP, the tag shells + nominal button and each other (faces in contact count 0), prints
+the button / lip clearances, checks that the plug nose meets the J5 face of the board
+STEP within 0.05 mm, that the adapter stays on the flat front face and that each STEP
+reads back as one solid. Exits 1 on failure.
+--render writes ezCORE_Dock.png and ezCORE_Nomade.png (mated, cable side, exploded).
 
-Design frame = gen_case.py's: board centre, x right, y DOWN (V() flips it), z from the
-board back face, +z towards the tag front. The dock's superellipse plan and edge profile
-reuse gen_case_alt.py's own functions (plan_wire / edge_profile / pebble), evaluated
-with the dock's extents (alt_frame()); its nest is the ezCORE shell's outer surface
-offset by the clearance, built by those same functions. Shared by both variants:
-  plug     male MagPogo 4P, nose up (+z) under the tag's pogo window, nose face on the
-           J5 face: press-fit collar pocket, shoulder above the collar ends (the magnets
-           can't pull it out), 2 posts of the bottom part under its base (the tag can't
-           push it in); tails and wires free below.
-  closure  bottom part inset in the outer skin, seated on a ledge, snap beads into
-           grooves of the skin (as the tag's joint); a notch takes a spudger; CA if loose.
-  mark     the ezCORE Chirp (brand/mark.py), engraved once per object.
+Two frames:
+- board frame = gen_case.py's: board centre, x right, y DOWN (V() flips it), z from the
+  board back face, +z = tag front (pogo). The tag, the plug, the slot and the adapter
+  are built here.
+- dock frame: desk at Z 0, same x, y towards the USER (V() flips it), so the rear (cable)
+  is at negative y. TAG_PLACE (a cq.Location) maps the board frame into the dock frame:
+  the tag stands on its edge y -16.25, +y up, tilted back TILT, front (+z) to the rear.
+The slab and the slot reuse gen_case_alt.py's own functions (plan_wire / edge_profile /
+pebble), evaluated with other extents through alt_frame(): the slot is the tag's own
+outer surface, grown by the clearances and stretched upwards (its insertion path).
+
+Shared by both variants:
+  plug     male MagPogo 4P, nose towards the tag (-z), nose face on the J5 face: press-fit
+           collar pocket, shoulder in front of the collar ends (the magnets can't pull it
+           out), 2 backstops of the bottom part behind its base (the tag can't push it in);
+           tails and wires free behind.
+  closure  bottom part inset in the outer skin, seated on a ledge, snap beads into grooves
+           of the skin (as the tag's joint); a notch takes a spudger; CA if loose.
+  mark     the ezCORE Chirp (brand/mark.py), engraved once per object, never visible
+           together with the tag's own mark.
 """
 import contextlib
+import functools
 import math
 import os
 import sys
@@ -47,53 +59,33 @@ HW = os.path.dirname(HERE)
 ROOT = os.path.dirname(HW)
 FAB = os.path.join(HW, "fab")
 LIB = os.path.join(HW, "lib", "3dmodels")
+ALT_DIR = os.path.join(HW, "enclosure_alt")
 sys.path.insert(0, os.path.join(ROOT, "brand"))
-sys.path.insert(0, os.path.join(HW, "enclosure_alt"))
-import gen_case_alt as ALT  # noqa: E402  (also puts enclosure/ on the path: gen_case = V5)
-import gen_case as V5  # noqa: E402
+sys.path.insert(0, ALT_DIR)
+import gen_case_alt as ALT  # noqa: E402
 import mark  # noqa: E402
 
 OX, OY = 130.0, -110.0                      # KiCad STEP frame offset
 MOVE = cq.Location(cq.Vector(OX, OY, 0))
+PREFIX = "ezCORE_"
+TAG_FILES = [os.path.join(ALT_DIR, f"{PREFIX}{n}.step") for n in ("Coque_Arriere", "Coque_Avant", "Bouton")]
 
+# ---- the tag (gen_case_alt.py), board frame ----
+TAG_Z_BACK, TAG_Z_FRONT = ALT.Z_BACK, ALT.Z_FRONT     # -4.39 control face / +5.57 pogo face
+TAG_Y_EDGE = ALT.YC - ALT.B                 # -16.25: pogo edge, the tag stands on it
+TAG_POGO = (0.0, -9.5)                      # J5 centre (window 18.8 x 4.8 in the front skin)
+TAG_Z_POGO = 5.0                            # J5 face (board STEP 4.995), 0.57 under the front face
+FRONT_FLAT = (ALT.A - ALT.HF, ALT.YC - ALT.B + ALT.HF, ALT.YC + ALT.B - ALT.HF)   # x 17.5, y -12.25 .. 32.25
 
-# ---------------------------------------------------------------- the tag
-# Everything the docks need from the tag; the dock follows these numbers.
-def _alt_key():
-    kx, ky = ALT.key_centre()
-    return kx, ky, ALT.KEY_D, ALT.KEY_BAR + ALT.KEY_D / 2     # centre, Ø, centre -> corner apex
-
-
-TAGS = {
-    "ezcore": dict(
-        prefix="ezCORE_",
-        files=[os.path.join(HW, "enclosure_alt", f"ezCORE_{n}.step") for n in ("Coque_Arriere", "Coque_Avant", "Bouton")],
-        x_half=ALT.A, y_top=ALT.YC - ALT.B, y_bot=ALT.YC + ALT.B,           # 43.0 x 52.5
-        back_flat=(ALT.A - ALT.HB, ALT.YC - ALT.B + ALT.HB, ALT.YC + ALT.B - ALT.HB),   # 37.0 x 46.5
-        btn=(*V5.BTN, *V5.CAP, ALT.CAP_PROUD), leds=(V5.LEDS, ALT.DOT_D / 2), key=_alt_key()),
-    "v5": dict(
-        prefix="MeshTag_",
-        files=[os.path.join(HW, "enclosure", f"MeshTag_{n}.step") for n in ("Coque_Arriere", "Coque_Avant", "Bouton")],
-        x_half=V5.BOX_W / 2, y_top=V5.Y_TOP, y_bot=V5.Y_TOP + V5.BOX_H,
-        back_flat=(V5.BOX_W / 2 - V5.EDGE, V5.Y_TOP + V5.EDGE, V5.Y_TOP + V5.BOX_H - V5.EDGE),
-        btn=(*V5.BTN, *V5.CAP, V5.CAP_PROUD), leds=(V5.LEDS, 0.9),
-        key=(V5.KEY[0], V5.KEY[1], V5.KEY[2], V5.R_OUT)),
-}
-TAG_NAME = sys.argv[sys.argv.index("--tag") + 1] if "--tag" in sys.argv else "ezcore"
-TAG = TAGS[TAG_NAME]
-TAG_Z_BACK = V5.Z_BACK                      # -4.39 back outer face (both shells)
-TAG_Z_POGO = -4.09                          # J5 face, 0.3 recessed in the window (board STEP -4.085)
-TAG_POGO = (V5.POGO[0], V5.POGO[1])         # J5 centre (window 18.8 x 4.8)
-
-# ---- male plug (tools/gen_3d_models.py pogo(True)), local z 0 = base bottom ----
+# ---- male plug (tools/gen_3d_models.py pogo(True)), local z 0 = base bottom, nose at +4 ----
 PLUG_STEP = os.path.join(LIB, "MagPogo_4P_P2.54mm_THT_Male.step")
-P_Z0 = TAG_Z_POGO - 4.0                     # -8.09: nose face on the J5 face
-P_SHOULDER = P_Z0 + 2.0                     # -6.09: collar top (20 x 4), nose 18 x 4 above
+P_BASE = TAG_Z_POGO + 4.0                   # 9.0: base back face (nose towards -z)
+P_SHOULDER = TAG_Z_POGO + 2.0               # 7.0: collar front face (20 x 4), nose 18 x 4 in front
 NOSE_HOLE = (18.3, 4.3)                     # 0.15 play: guides only
 COLLAR_POCKET = (20.2, 4.0)                 # 0 on the width = press fit on collar + base, 0.1 at the ends
 BOSS_WALL = 0.8
-POSTS = [(-8.8, -5.3), (5.3, 8.8)]          # under the base ends, clear of the tails (x <= 4.2)
-POST_W, POST_GAP = 2.8, 0.1
+POSTS = [(-8.8, -5.3), (5.3, 8.8)]          # behind the base ends, clear of the tails (x <= 4.6)
+POST_W, POST_GAP, POST_L = 2.8, 0.1, 2.0
 
 # ---- USB-C jack (gen_3d_models.py usbc()), local: origin flange back face, +Z out ----
 JACK_STEP = os.path.join(LIB, "USB-C_SnapIn_Panel.step")
@@ -108,50 +100,48 @@ BAY_GAP = 0.2
 GAP = 0.1                                   # bottom part in its opening
 BEAD_R = 0.3                                # bead radius; groove BEAD_R + 0.05 (0.2 interference)
 
-# ---- desk dock: a thin slab, as thin as the jack flange allows ----
-# Thickness = lid 1.2 + 0.1 + flange 10.3 + 0.1 + top skin 1.0 = 12.7: the USB-C flange
-# (10.3) is the tallest part; it is captured inside the rear band, only the port shows.
-D_GAP = 0.3                                 # nest clearance (MJF +-0.3 per part)
-D_NEST = 1.5                                # nest depth: the tag stands 8.5 proud, held by its flanks
-Z_D_TOP = TAG_Z_BACK + D_NEST               # -2.89
-D_T = 12.7
-Z_D_BOT = Z_D_TOP - D_T                     # -15.59
-D_LID = 1.2
-Z_D_LT = Z_D_BOT + D_LID                    # lid top = ledge
-Z_D_CEIL = -5.8                             # cavity ceiling: floor 1.41 under the tag
-D_SIDE, D_FRONT = 5.0, 5.0                  # margins around the tag outline (sides, front +y)
-D_WALL, D_SKIN = 2.6, 2.0                   # inner wall offset / lid opening offset (ledge 0.6)
-D_RC = 15.0                                 # plan corner: superellipse quarter (exponent ALT.NP), tag R + margin
+# ---- desk dock ----
+# TILT and the slab height are solved together: with a flat top at H, the slot's rear wall
+# must cover the plug boss (s >= S_REAR along the tag from its bottom edge) and its front
+# lip must stay under the button (cap from s 7.45). The rise between them across the
+# slot is (S_REAR - s_lip) cos TILT - (tag + clearance) sin TILT: at 24 deg it is 0, the
+# top can be flat. H = 12.7 is set by the USB-C flange (lid 1.2 + 0.1 + 10.3 + 0.1 + skin 1.0).
+TILT = 24.0                                 # deg, back from vertical
+H = 12.7
+S_REAR = 10.5                               # rear wall top, along the tag (plug boss ends at 9.55)
+D_GAP = 0.3                                 # slot clearance, sides (MJF +-0.3 per part)
+D_USER = 1.2                                # user side: the tag rides 0.57 over the plug nose going in
+D_STRETCH = 40.0                            # slot = tag envelope stretched up (insertion path)
+D_RIM = 0.5                                 # slot rim round (0.8 fails on the lofted slot walls)
+D_SIDE, D_FRONT_WALL = 5.0, 2.6             # slab margin beside the slot, wall in front of the slot floor
+D_TOP_FLAT = 4.0                            # flat top between the lip and the front edge round
+D_WIRE = 3.5                                # plug tails -> jack body tip (4 wires folded)
+D_LID, FACE = 1.2, 1.0                      # bottom plate, top skin
+Z_D_LT = D_LID                              # lid top = ledge
+Z_D_CEIL = H - FACE                         # cavity ceiling
+D_RC = 14.0                                 # plan corner: superellipse quarter (exponent ALT.NP)
 D_TOP_EDGE, D_BOT_EDGE = (2.5, 2.0), (1.0, 1.0)   # edge profile quarters (horizontal, vertical), n ALT.NE
+D_WALL, D_SKIN = 2.6, 2.0                   # cavity inset / lid opening inset (ledge 0.6)
 D_PORT = (13.0, 7.0, 1.5)                   # rear port: stadium for the cable overmold, skin in front of the flange
-D_JZ = Z_D_LT + 0.1 + J_FLANGE[1] / 2       # jack axis z (-9.14): flange 0.1 over the lid
-D_WIRE = 2.5                                # free length between the jack's rear and the plug boss
-D_Y_REAR = TAG_POGO[1] - (COLLAR_POCKET[1] / 2 + BOSS_WALL) - D_WIRE - (D_PORT[2] + J_FLANGE[2] + J_BODY[2])   # -32.3
-D_X = TAG["x_half"] + D_SIDE
-D_Y_FRONT = TAG["y_bot"] + D_FRONT
-D_MARK = (0.0, (TAG["y_top"] - D_GAP + D_Y_REAR + D_TOP_EDGE[0]) / 2, 14.0, 0.25)   # centred on the rear band
-BTN_RELIEF = (0.6, 0.5)                     # around the cap, depth under the floor
-LED_RELIEF = (1.2, 0.3)                     # radius, depth
-WELL = (2.8, 1.2, 0.3, 3.0)                 # eyelet well: radius at the eyelet, end radius, end centre past
-                                            # the corner apex (the ring rises 1.5 beside it), depth under the floor
-SLUG = (-19.0, 8.0, 9.0, 34.0, 6.3)         # ballast pocket x0, y0, x1, y1, height (on the lid)
-PADS = (5.2, 0.6, 9.0, 11.0)               # silicone pads Ø 10 x 1: recess radius, depth, inset x / y
-D_BEADS_Y = (-8.0, 25.0)
+D_JZ = Z_D_LT + 0.1 + J_FLANGE[1] / 2       # jack axis Z 6.45: flange 0.1 over the lid
+D_MARK = (14.0, 0.25)                       # under the bottom plate: width, depth
+SLUGS = (12.2, 22.0, 7.5)                   # ballast pockets beside the jack: |x| from, |x| to, height
+PADS = (5.2, 0.6, 8.0, 7.0)                 # silicone pads Ø 10 x 1: recess radius, depth, inset x / y
+D_BEADS_Y = (-15.0, 8.0)
 
-# ---- travel adapter (fits the flat back of both shells: x >= -18.5, y >= -13.25) ----
-N_WALL, N_SKIN, N_LID = 1.2, 0.8, 1.2
-N_JACK = (-16.5, -0.5, TAG_Z_BACK - 0.2 - J_FLANGE[1] / 2)   # panel x (flange to -18.5), axis y, z
-Z_N_BOT = N_JACK[2] - J_FLANGE[1] / 2       # -14.89: flange flush with the lid
-Z_N_LT = Z_N_BOT + N_LID
-Z_N_CEIL = N_JACK[2] + J_BODY[1] / 2 + BAY_GAP    # -6.89: top skin 2.5 over the jack
-N_PANEL_IN = N_JACK[0] + J_PANEL            # -14.7
-# plan: plug bar along the top edge, jack body + wire bend below it (y <= 6.9, the button
-# hole starts at 7.5), panel + latches widened to y 9.1 only at x <= -7 (button at |x| <= 4.8)
-N_OUTLINE = [(-16.5, -13.0), (11.6, -13.0), (11.6, -6.3), (6.4, 6.9), (-7.0, 6.9), (-7.0, 9.1), (-16.5, 9.1)]
-N_R_OUT, N_R_IN = 2.0, 1.5
-N_MARK = (-4.5, -0.6, 11.0, 0.25)           # on the lid's outer face, mirrored (read from below)
-N_BEADS = [(-8.0, -13.0 + N_SKIN, 0, -1, 4.0), (6.0, -13.0 + N_SKIN, 0, -1, 4.0),
-           (-2.0, 6.9 - N_SKIN, 0, 1, 5.0)]
+# ---- travel adapter: on the tag's flat front face (x >= -17.5, y >= -12.25) ----
+N_X0, N_X1, N_Y0, N_Y1 = -15.5, 12.0, -12.25, 10.0   # body plan (the flange adds 2.0 at x0)
+N_RC = 3.0
+N_TOP_EDGE, N_BASE_EDGE = (1.2, 1.2), (0.6, 0.6)     # outer / tag-side edge quarters
+N_WALL, N_SKIN, N_LID = 1.2, 1.8, 1.2
+N_JACK = (N_X0, -0.5, TAG_Z_FRONT + 0.2 + J_FLANGE[1] / 2)   # panel x, axis y, axis z 10.92
+Z_N_OUT = N_JACK[2] + J_FLANGE[1] / 2       # 16.07: outer face, flange flush
+Z_N_LT = Z_N_OUT - N_LID                    # lid inner face = ledge
+Z_N_CEIL = N_JACK[2] - J_BODY[1] / 2 - BAY_GAP    # 8.07: skin 2.5 under the jack
+N_PANEL_IN = N_X0 + J_PANEL
+N_MARK = (-3.0, -1.0, 11.0, 0.25)           # on the lid's outer face: x, y, width, depth
+N_BEADS = [(-8.0, N_Y0 + N_SKIN, 0, -1, 4.0), (6.0, N_Y0 + N_SKIN, 0, -1, 4.0),
+           (-2.0, N_Y1 - N_SKIN, 0, 1, 5.0)]
 
 
 # ------------------------------------------------------------------ helpers
@@ -175,24 +165,16 @@ def pill(x, y, length, width, z0, z1):
     return cq.Workplane("XY").workplane(offset=z0).center(x, -y).slot2D(length, width).extrude(z1 - z0)
 
 
-def outline(polys, r_out, r_in=None):
-    """Union of board-frame polygons, convex corners rounded r_out, concave r_in (wire, z 0)."""
-    f = None
-    for pts in polys:
-        g = cq.Face.makeFromWires(cq.Wire.makePolygon([V(x, y) for x, y in pts], close=True))
-        f = g if f is None else f.fuse(g).clean()
-    w = f.Faces()[0].outerWire()
-    if r_in:
-        w = w.offset2D(r_in, "arc")[0].offset2D(-r_in, "arc")[0]
-    return w.offset2D(-r_out, "arc")[0].offset2D(r_out, "arc")[0]
-
-
 def face(w, off=0.0):
     return cq.Face.makeFromWires(w if off == 0 else w.offset2D(off, "arc")[0])
 
 
 def prism(f, z0, z1):
     return W(cq.Solid.extrudeLinear(f, cq.Vector(0, 0, z1 - z0)).moved(cq.Location(cq.Vector(0, 0, z0))))
+
+
+def moved(wp, loc):
+    return W(wp.val().moved(loc))
 
 
 def chirp(cx, cy, width, z0, z1, mirror=False):
@@ -209,7 +191,7 @@ def chirp(cx, cy, width, z0, z1, mirror=False):
 
 @contextlib.contextmanager
 def alt_frame(**kw):
-    """Evaluate gen_case_alt's superellipse functions with other extents (the dock's)."""
+    """Evaluate gen_case_alt's superellipse functions with other extents."""
     old = {k: getattr(ALT, k) for k in kw}
     for k, v in kw.items():
         setattr(ALT, k, v)
@@ -220,43 +202,78 @@ def alt_frame(**kw):
             setattr(ALT, k, v)
 
 
-# ------------------------------------------------------------------ plug (shared)
+def halfspace_z(z0, z1):
+    """Board-frame slab z0 <= z <= z1 (big)."""
+    return block(-80, -80, 80, 80, z0, z1)
+
+
+# ------------------------------------------------------------------ tag placement
+def _rx(p, deg):
+    a = math.radians(deg)
+    x, y, z = p
+    return x, y * math.cos(a) - z * math.sin(a), y * math.sin(a) + z * math.cos(a)
+
+
+ROT = -(90.0 + TILT)                        # board +y (up the tag) -> (0, sin, cos) in cq: back and up
+_REAR_TOP = _rx(tuple(V(0.0, TAG_Y_EDGE + S_REAR, TAG_Z_FRONT)), ROT)
+TAG_PLACE = cq.Location(cq.Vector(0, -_REAR_TOP[1], H - _REAR_TOP[2])) * cq.Location(cq.Vector(), cq.Vector(1, 0, 0), ROT)
+
+
+def to_dock(s_along, t):
+    """Dock-frame (y, Z) of the tag point at s_along from its pogo edge, thickness coordinate t (x = 0)."""
+    _, yc, z = _rx(tuple(V(0.0, TAG_Y_EDGE + s_along, t)), ROT)
+    return -(yc - _REAR_TOP[1]), z + H - _REAR_TOP[2]
+
+
+# rear wall top at dock y 0, Z H; lip where the user-side slot face meets the top
+_T_USER = TAG_Z_BACK - D_USER
+S_LIP = S_REAR + (_T_USER - TAG_Z_FRONT) * math.tan(math.radians(TILT))
+Y_LIP = to_dock(S_LIP, _T_USER)[0]
+_TAILS_Y = min(to_dock((TAG_POGO[1] - TAG_Y_EDGE) + dy, P_BASE + 1.5)[0] for dy in (-0.35, 0.35))
+_POSTS_Y = min(to_dock((TAG_POGO[1] - TAG_Y_EDGE) + dy, P_BASE + POST_GAP + POST_L)[0] for dy in (-1.4, 1.4))
+Y_JACK = min(_TAILS_Y, _POSTS_Y) - D_WIRE - J_BODY[2]        # flange back face
+D_Y_REAR = Y_JACK - J_FLANGE[2] - D_PORT[2]
+D_X = ALT.A + D_GAP + D_SIDE
+
+
+# ------------------------------------------------------------------ plug (shared, board frame)
 def plug_location():
-    return cq.Location(V(TAG_POGO[0], TAG_POGO[1], P_Z0))
+    return cq.Location(V(TAG_POGO[0], TAG_POGO[1], P_BASE), cq.Vector(1, 0, 0), 180)
 
 
-def plug_body(body, z_ceil):
-    """Boss + pockets of the plug in a body whose top skin ends at z_ceil."""
+def plug_boss():
     x, y = TAG_POGO
-    cl, cw = COLLAR_POCKET
-    body = body.union(pill(x, y, cl + 2 * BOSS_WALL, cw + 2 * BOSS_WALL, P_Z0, z_ceil + 0.01))
-    body = body.cut(pill(x, y, cl, cw, P_Z0 - 1, P_SHOULDER))
-    return body.cut(pill(x, y, *NOSE_HOLE, P_SHOULDER - 0.01, TAG_Z_BACK + 1))
+    return pill(x, y, COLLAR_POCKET[0] + 2 * BOSS_WALL, COLLAR_POCKET[1] + 2 * BOSS_WALL, TAG_Z_FRONT, P_BASE)
 
 
-def plug_posts(lid, z_from):
+def plug_cuts():
     x, y = TAG_POGO
+    return (pill(x, y, *NOSE_HOLE, TAG_Z_FRONT - 1, P_SHOULDER + 0.01)
+            .union(pill(x, y, *COLLAR_POCKET, P_SHOULDER, P_BASE + 1)))
+
+
+def plug_posts(z1):
+    """Backstops behind the plug base ends, from P_BASE + POST_GAP to z1."""
+    x, y = TAG_POGO
+    out = None
     for x0, x1 in POSTS:
-        lid = lid.union(block(x + x0, y - POST_W / 2, x + x1, y + POST_W / 2, z_from - 0.01, P_Z0 - POST_GAP))
-    return lid
+        b = block(x + x0, y - POST_W / 2, x + x1, y + POST_W / 2, P_BASE + POST_GAP, z1)
+        out = b if out is None else out.union(b)
+    return out
 
 
 # ------------------------------------------------------------------ jack (shared)
 def jack_location(x, y, z, out):
-    """Jack frame: flange back face at board (x, y, z), opening towards `out` ("-x" or "-y"),
-    flange 10.30 along z."""
+    """Jack frame: flange back face at (x, y, z), opening towards `out` ("-x" or "-y"),
+    flange 10.30 along z (V() convention of the frame it is used in)."""
     if out == "-x":
         return cq.Location(cq.Plane(V(x, y, z), (0, -1, 0), (-1, 0, 0)))
     return cq.Location(cq.Plane(V(x, y, z), (-1, 0, 0), (0, 1, 0)))
 
 
 def _box(x0, x1, y0, y1, z0, z1, loc):
-    """Box in the jack's local frame, returned in the board frame."""
+    """Box in the jack's local frame, returned in the frame of loc."""
     return W(cq.Solid.makeBox(x1 - x0, y1 - y0, z1 - z0, cq.Vector(x0, y0, z0)).moved(loc))
-
-
-def _local(wp, loc):
-    return W(wp.val().moved(loc))
 
 
 def _stadium(length, width, z0, z1):
@@ -268,12 +285,12 @@ def _rrect(length, width, r, z0, z1):
 
 
 def jack_snap_cuts(loc):
-    """Adapter: panel cutout (snap-in) and clearance bay behind it, in the board frame."""
+    """Adapter: panel cutout (snap-in) and clearance bay behind it."""
     c = _rrect(J_CUT[0], J_CUT[1], J_CUT[2], -J_PANEL - 0.5, 0.5)
     bay = _rrect(J_BODY[0] + 2 * BAY_GAP, J_BODY[1] + 2 * BAY_GAP, 1.0, -J_BODY[2] - BAY_GAP, -J_PANEL + 0.01)
     lat = cq.Workplane("XY").box(2 * (J_LATCH[0] + 0.3), 2 * (J_LATCH[1] + 0.3), J_LATCH[2] - J_PANEL + 0.3,
                                  centered=(True, True, False)).translate((0, 0, -J_LATCH[2] - 0.3))
-    return _local(c, loc), _local(bay.union(lat), loc)
+    return moved(c, loc), moved(bay.union(lat), loc)
 
 
 def latch_exclusion(loc):
@@ -291,7 +308,7 @@ def latch_exclusion(loc):
 def jack_captured(loc, z_lid, z_ceil, z_c):
     """Dock: the jack slides in from below (lid off) and is captured, flange against the
     skin of the port, behind it a top bar (body) and a finger (lid); the latches are free.
-    Local Y = board z - z_c. Returns (body adds, body cuts, lid adds, lid opening extension)."""
+    Local Y = Z - z_c. Returns (body adds, body cuts, lid adds, lid opening extension)."""
     fw, fh, ft = J_FLANGE
     yl, yc = z_lid - z_c, z_ceil - z_c
     adds = _box(-10.5, 10.5, yl, yc + 0.01, -2.2, ft, loc)
@@ -301,7 +318,7 @@ def jack_captured(loc, z_lid, z_ceil, z_c):
     cuts = cuts.union(_box(-J_LATCH[0] - 0.4, J_LATCH[0] + 0.4, yl - 0.01, J_LATCH[1] + 0.3,
                            -J_LATCH[2] - 0.3, 0.0, loc))                                              # latches
     pl, ph, pd = D_PORT
-    cuts = cuts.union(_local(_stadium(pl, ph, ft - 0.01, ft + pd + 1.0), loc))                        # port
+    cuts = cuts.union(moved(_stadium(pl, ph, ft - 0.01, ft + pd + 1.0), loc))                         # port
     ext = _box(-fw / 2 - 0.4, fw / 2 + 0.4, yl - 5.0, yl, ft - 0.6, ft + 0.1, loc)                    # lid opening
     lid = _box(-fw / 2 - 0.3, fw / 2 + 0.3, yl - 5.0, yl, ft - 0.7, ft, loc)                          # lid tab
     lid = lid.union(_box(-6.0, 6.0, yl - 0.01, -J_BODY[1] / 2 - 0.3, -2.1, -0.1, loc))              # finger
@@ -309,14 +326,24 @@ def jack_captured(loc, z_lid, z_ceil, z_c):
     return adds, cuts, lid, ext
 
 
+def cable(loc):
+    """Render only: a USB-C cable plugged in (shell, overmold 12 x 6.2, cable Ø 3.5)."""
+    shell = _stadium(8.25, 2.4, -4.4, J_FLANGE[2] + D_PORT[2] + 0.2)
+    mold = _stadium(12.0, 6.2, J_FLANGE[2] + D_PORT[2] + 0.2, 22.0).edges(">Z").fillet(1.0)
+    wire = cq.Workplane("XY").workplane(offset=21.0).circle(1.75).extrude(55.0)
+    return [moved(shell, loc), moved(mold.union(wire), loc)]
+
+
 # ------------------------------------------------------------------ closure (shared)
-def closure(body, w_open, w_lid, z_bot, z_top, beads, fillet):
-    """Bottom part (outline w_lid) inset in the opening w_open of the outer skin, seated on
-    the ledge at z_top; beads (x, y, nx, ny, length) on the opening line at (x, y), normal
-    (nx, ny)."""
-    body = body.cut(prism(face(w_open), z_bot - 1, z_top))
-    lid = prism(face(w_lid), z_bot, z_top).faces("<Z").edges().fillet(fillet)
-    zb = (z_bot + z_top) / 2
+def closure(body, w_open, w_lid, z_out, z_in, beads, fillet):
+    """Bottom part (outline w_lid) inset in the opening w_open of the outer skin, outer
+    face at z_out, seated on the ledge at z_in; beads (x, y, nx, ny, length) on the
+    opening line at (x, y), normal (nx, ny)."""
+    lo, hi = sorted((z_out, z_in))
+    sgn = 1 if z_out > z_in else -1
+    body = body.cut(prism(face(w_open), z_in, z_out + sgn * 1.0) if sgn > 0 else prism(face(w_open), z_out - 1.0, z_in))
+    lid = prism(face(w_lid), lo, hi).faces(">Z" if sgn > 0 else "<Z").edges().fillet(fillet)
+    zb = (lo + hi) / 2
     for x, y, nx, ny, length in beads:
         cx, cy = x - GAP * nx, y - GAP * ny
         dx, dy = abs(ny), abs(nx)
@@ -331,9 +358,22 @@ def closure(body, w_open, w_lid, z_bot, z_top, beads, fillet):
 
 
 # ------------------------------------------------------------------ desk dock
+@functools.cache
+def slot(grow):
+    """Board frame: the tag's outer surface grown by the clearances (+ grow all round),
+    rear (pogo face) in contact, bottom edge in contact, stretched up by D_STRETCH."""
+    g = grow
+    dw = -D_GAP - g
+    zt, zb = TAG_Z_FRONT + g, TAG_Z_BACK - D_USER - g
+    hf, vf = ALT.HF + D_GAP + g, ALT.VF + g
+    hb, vb = ALT.HB + D_GAP + g, ALT.VB + D_USER + g          # band ends unchanged: zt - vf, zb + vb
+    with alt_frame(B=ALT.B + D_STRETCH / 2, YC=ALT.YC + D_STRETCH / 2):
+        s = ALT.pebble(dw, ALT.edge_profile(dw, hf, vf, hb, vb, zt, zb))
+    return s.translate(V(0, D_GAP))         # bottom edge back on y -16.25 (- grow)
+
+
 def _dock_frame(**extra):
-    yc = (D_Y_REAR + D_Y_FRONT) / 2
-    return alt_frame(A=D_X, B=(D_Y_FRONT - D_Y_REAR) / 2, YC=yc, RC=D_RC, **extra)
+    return alt_frame(A=D_X, B=(D_Y_FRONT - D_Y_REAR) / 2, YC=(D_Y_FRONT + D_Y_REAR) / 2, RC=D_RC, **extra)
 
 
 def dock_wire(d, z=0.0):
@@ -343,133 +383,131 @@ def dock_wire(d, z=0.0):
 
 def dock_outer():
     (ht, vt), (hb, vb) = D_TOP_EDGE, D_BOT_EDGE
-    with _dock_frame(Z_BAND=(Z_D_BOT + vb, Z_D_TOP - vt)):
-        return ALT.pebble(0.0, ALT.edge_profile(0.0, ht, vt, hb, vb, Z_D_TOP, Z_D_BOT))
+    with _dock_frame(Z_BAND=(vb, H - vt)):
+        return ALT.pebble(0.0, ALT.edge_profile(0.0, ht, vt, hb, vb, H, 0.0))
 
 
-def nest():
-    """The tag's back, grown by D_GAP, from its flat back (z -4.39) up through the dock top."""
-    g = D_GAP
-    if TAG_NAME == "ezcore":
-        s = ALT.pebble(-g, ALT.edge_profile(-g, ALT.HF + g, ALT.VF + g, ALT.HB + g, ALT.VB + g,
-                                            ALT.Z_FRONT + g, ALT.Z_BACK - g))
-    else:
-        w = outline([[(-V5.BOX_W / 2 - g, V5.Y_TOP - g), (V5.BOX_W / 2 + g, V5.Y_TOP - g),
-                      (V5.BOX_W / 2 + g, V5.Y_TOP + V5.BOX_H + g), (-V5.BOX_W / 2 - g, V5.Y_TOP + V5.BOX_H + g)]],
-                     V5.R_OUT + g)
-        s = prism(face(w), TAG_Z_BACK - 1, Z_D_TOP + 1)
-    return s.intersect(block(-60, -60, 60, 80, TAG_Z_BACK, Z_D_TOP + 1))
+def _front():
+    """Dock y of the front edge: wall D_FRONT_WALL in front of the slot's foremost point,
+    D_TOP_FLAT of flat top in front of the lip."""
+    bb = slot(0.0).val().moved(TAG_PLACE).BoundingBox()
+    return max(-bb.ymin + D_FRONT_WALL + D_BOT_EDGE[0], Y_LIP + D_TOP_FLAT + D_TOP_EDGE[0])
+
+
+D_Y_FRONT = None        # set by layout() (needs the slot solid)
+
+
+def layout():
+    global D_Y_FRONT
+    if D_Y_FRONT is None:
+        D_Y_FRONT = _front()
+    return D_Y_FRONT
 
 
 def dock():
-    body = dock_outer()
-    body = body.cut(nest())
+    layout()
+    place = lambda wp: moved(wp, TAG_PLACE)       # noqa: E731
+    body = dock_outer().cut(place(slot(0.0)))
+
     def on_rim(e):
-        return all(abs(p.z - Z_D_TOP) < 0.02 and abs(p.x) < TAG["x_half"] + D_GAP + 0.3
-                   and TAG["y_top"] - D_GAP - 0.3 < -p.y < TAG["y_bot"] + D_GAP + 0.3
+        return all(abs(p.z - H) < 0.02 and abs(p.x) < ALT.A + D_GAP + 0.5 and -1.0 < -p.y < Y_LIP + 2.0
                    for p in (e.positionAt(i / 4) for i in range(5)))
-    try:   # soften the nest's rim
-        body = W(body.val().fillet(0.5, [e for e in body.edges().vals() if on_rim(e)]))
-    except Exception as e:     # noqa: BLE001
-        print("  (nest rim fillet skipped:", e, ")")
+    body = W(body.val().fillet(D_RIM, [e for e in body.edges().vals() if on_rim(e)]))
 
-    # cavity under the floor and in the rear band; plug
+    # cavity: under the top skin, behind / under the slot walls (1.2)
     with _dock_frame():
-        body = body.cut(W(ALT.prism(D_WALL, Z_D_LT - 0.01, Z_D_CEIL).val()))
-    body = plug_body(body, Z_D_CEIL)
+        cav = W(ALT.prism(D_WALL, Z_D_LT - 0.01, Z_D_CEIL).val())
+    body = body.cut(cav.cut(place(slot(1.2))))
 
-    # floor reliefs: button, light dots
-    bx, by, bl, bw, proud = TAG["btn"]
-    body = body.cut(pill(bx, by, bl + 2 * BTN_RELIEF[0], bw + 2 * BTN_RELIEF[0],
-                         TAG_Z_BACK - BTN_RELIEF[1] - proud, TAG_Z_BACK + 0.1))
-    leds, _ = TAG["leds"]
-    for lx, ly in leds:
-        body = body.cut(cyl(lx, ly, LED_RELIEF[0], TAG_Z_BACK - LED_RELIEF[1], TAG_Z_BACK + 0.1))
-
-    # eyelet well: a ring through the eyelet wraps the corner bar under the tag and rises
-    # past its apex; closed pocket, solid around it in the cavity
-    kx, ky, _, apex = TAG["key"]
-    r0, r1, past, wd = WELL
-    run = (apex + past) / math.sqrt(2)
-    ex, ey = kx + run, ky + run
-    zw = TAG_Z_BACK - wd
-
-    def well(grow, z0):
-        a, b = r0 + grow, r1 + grow
-        u = 1 / math.sqrt(2)          # unit normal to the diagonal: (u, -u)
-        poly = [(kx + a * u, ky - a * u), (ex + b * u, ey - b * u), (ex - b * u, ey + b * u), (kx - a * u, ky + a * u)]
-        f = cq.Face.makeFromWires(cq.Wire.makePolygon([V(*q) for q in poly], close=True))
-        return cyl(kx, ky, a, z0, Z_D_TOP + 1).union(cyl(ex, ey, b, z0, Z_D_TOP + 1)).union(prism(f, z0, Z_D_TOP + 1))
-    body = body.union(well(1.2, zw - 1.2).intersect(block(-60, -60, 60, 80, zw - 1.2, Z_D_CEIL + 0.01)))
-    body = body.cut(well(0.0, zw))
+    # plug: boss on the rear wall, pockets through it
+    body = body.union(place(plug_boss()).intersect(dock_outer())).cut(place(plug_cuts()))
 
     # USB-C jack, captured in the rear band, port centred on the rear face
-    loc = jack_location(0.0, D_Y_REAR + D_PORT[2] + J_FLANGE[2], D_JZ, "-y")
+    loc = jack_location(0.0, Y_JACK, D_JZ, "-y")
     adds, cuts, lid_adds, ext = jack_captured(loc, Z_D_LT, Z_D_CEIL, D_JZ)
     body = body.union(adds).cut(cuts)
 
-    # ballast pocket: fence from the ceiling, 2 hold-down ribs 0.3 over a 6.0 slug
-    x0, y0, x1, y1, h = SLUG
+    # ballast pockets beside the jack: fences from the ceiling (steel slug, double-sided tape)
+    x0, x1, h = SLUGS
+    y0, y1 = D_Y_REAR + D_WALL + 0.3, Y_JACK + J_BODY[2] - 1.0
     with _dock_frame():
-        inner = W(ALT.prism(D_WALL - 0.01, Z_D_LT + 0.5, Z_D_CEIL + 0.01).val())
-    fence = block(x0 - 1.0, y0 - 1.0, x1 + 1.0, y1 + 1.0, Z_D_LT + 0.5, Z_D_CEIL + 0.01) \
-        .cut(block(x0, y0, x1, y1, Z_D_LT, Z_D_CEIL + 1))
-    body = body.union(fence.intersect(inner))
-    for yr in (y0 + (y1 - y0) / 3, y0 + 2 * (y1 - y0) / 3):
-        body = body.union(block(x0, yr - 0.5, x1, yr + 0.5, Z_D_LT + h, Z_D_CEIL + 0.01))
-
-    # the mark, centred on the rear band
-    mx, my, mw, md = D_MARK
-    body = body.cut(chirp(mx, my, mw, Z_D_TOP - md, Z_D_TOP + 1))
+        inner = W(ALT.prism(D_WALL - 0.01, Z_D_LT + h, Z_D_CEIL + 0.01).val())
+    for sx in (-1, 1):
+        a, b = sorted((sx * x0, sx * x1))
+        ring = block(a - 1.0, y0 - 1.0, b + 1.0, y1 + 1.0, Z_D_LT + h, Z_D_CEIL + 0.01).cut(
+            block(a, y0, b, y1, Z_D_LT, Z_D_CEIL + 1))
+        body = body.union(ring.intersect(inner))
 
     # bottom plate
     beads = [(sx * (D_X - D_SKIN), y, sx, 0, 6.0) for sx in (-1, 1) for y in D_BEADS_Y]
     body = body.cut(ext)
-    body, plate = closure(body, dock_wire(D_SKIN), dock_wire(D_SKIN + GAP), Z_D_BOT, Z_D_LT, beads, 0.4)
-    body = body.cut(block(-3.0, D_Y_FRONT - D_SKIN - 0.5, 3.0, D_Y_FRONT + 1, Z_D_BOT - 0.1, Z_D_BOT + 0.8))  # spudger
-    plate = plate.union(lid_adds.intersect(block(-60, -60, 60, 80, Z_D_BOT, Z_D_CEIL)))
-    plate = plug_posts(plate, Z_D_LT)
+    body, plate = closure(body, dock_wire(D_SKIN), dock_wire(D_SKIN + GAP), 0.0, Z_D_LT, beads, 0.4)
+    body = body.cut(block(-3.0, D_Y_FRONT - D_SKIN - 0.5, 3.0, D_Y_FRONT + 1, -0.1, 0.8))   # spudger notch
+    plate = plate.union(lid_adds.intersect(block(-60, -60, 60, 80, 0.0, Z_D_CEIL)))
+
+    # plug backstops: behind the base ends, standing on the plate (the plate goes in
+    # upwards: the tilted contact face only closes in at the end of its travel)
+    post = place(plug_posts(P_BASE + POST_GAP + POST_L)).val().BoundingBox()
+    for x0_, x1_ in POSTS:
+        col = W(cq.Solid.makeBox(x1_ - x0_, post.ylen, post.zmax - Z_D_LT + 0.01,
+                                 cq.Vector(x0_, post.ymin, Z_D_LT - 0.01)))
+        col = col.intersect(place(halfspace_z(P_BASE + POST_GAP, P_BASE + POST_GAP + POST_L + 30)))
+        plate = plate.union(col)
+
     pr, pd, px, py = PADS
     for sx in (-1, 1):
         for yy in (D_Y_REAR + py, D_Y_FRONT - py):
-            plate = plate.cut(cyl(sx * (D_X - px), yy, pr, Z_D_BOT - 1, Z_D_BOT + pd))
+            plate = plate.cut(cyl(sx * (D_X - px), yy, pr, -1, pd))
+    mw, md = D_MARK
+    plate = plate.cut(chirp(0.0, (D_Y_FRONT + D_Y_REAR) / 2, mw, -1, md, mirror=True))
     return {"Dock_Socle": body, "Dock_Fond": plate}, loc
 
 
-# ------------------------------------------------------------------ travel adapter
+# ------------------------------------------------------------------ travel adapter (board frame)
+def _nomade_frame(**extra):
+    return alt_frame(A=(N_X1 - N_X0) / 2, B=(N_Y1 - N_Y0) / 2, YC=(N_Y0 + N_Y1) / 2, RC=N_RC, **extra)
+
+
+N_XC = (N_X0 + N_X1) / 2
+
+
+def nomade_wire(d, z=0.0):
+    with _nomade_frame():
+        return ALT.plan_wire(d, z).translate(cq.Vector(N_XC, 0, 0))
+
+
 def nomade():
-    w = outline([N_OUTLINE], N_R_OUT, N_R_IN)
-    body = prism(face(w), Z_N_BOT, TAG_Z_BACK)
-    body = body.faces(">Z").edges().fillet(1.0).faces("<Z").edges().fillet(0.6)
-    cav = face(w, -N_WALL).cut(cq.Face.makeFromWires(cq.Wire.makePolygon(
-        [V(-40, -40), V(N_PANEL_IN, -40), V(N_PANEL_IN, 40), V(-40, 40)], close=True)))
-    body = body.cut(prism(cav.Faces()[0], Z_N_LT - 0.01, Z_N_CEIL))
-    body = plug_body(body, Z_N_CEIL)
+    (ht, vt), (hb, vb) = N_TOP_EDGE, N_BASE_EDGE
+    with _nomade_frame(Z_BAND=(TAG_Z_FRONT + vb, Z_N_OUT - vt)):
+        body = ALT.pebble(0.0, ALT.edge_profile(0.0, ht, vt, hb, vb, Z_N_OUT, TAG_Z_FRONT)).translate((N_XC, 0, 0))
+        cav = W(ALT.prism(N_WALL, Z_N_CEIL, Z_N_LT + 0.01).val()).translate((N_XC, 0, 0))
+    outer = body
+    body = body.cut(cav.cut(block(-40, -40, N_PANEL_IN, 40, 0, 30)))
+    body = body.union(plug_boss().intersect(outer)).cut(plug_cuts())
     jx, jy, jz = N_JACK
     loc = jack_location(jx, jy, jz, "-x")
     cut, bay = jack_snap_cuts(loc)
     body = body.cut(cut).cut(bay)
-    leds, _ = TAG["leds"]
-    for lx, ly in leds:
-        body = body.cut(cyl(lx, ly, LED_RELIEF[0], TAG_Z_BACK - LED_RELIEF[1], TAG_Z_BACK + 0.1))
 
-    w_open = w.offset2D(-N_SKIN, "arc")[0]
-    body, lid = closure(body, w_open, w_open.offset2D(-GAP, "arc")[0], Z_N_BOT, Z_N_LT, N_BEADS, 0.3)
-    body = body.cut(block(-3.0, -14.0, 3.0, -13.0 + N_SKIN + 0.3, Z_N_BOT - 0.1, Z_N_BOT + 0.6))   # spudger
-    lid = plug_posts(lid, Z_N_LT)
-    lid = lid.union(block(jx + 4.5, jy - 4.0, jx + 11.5, jy + 4.0, Z_N_LT - 0.01, jz - J_BODY[1] / 2 - 0.1))
+    body, lid = closure(body, nomade_wire(N_SKIN), nomade_wire(N_SKIN + GAP), Z_N_OUT, Z_N_LT, N_BEADS, 0.3)
+    body = body.cut(block(N_X1 - N_SKIN - 0.3, -3.0, N_X1 + 1, 3.0, Z_N_OUT - 0.6, Z_N_OUT + 0.1))   # spudger notch
+    lid = lid.union(plug_posts(Z_N_LT + 0.01))
+    lid = lid.union(block(jx + 4.5, jy - 4.0, jx + 11.5, jy + 4.0, jz + J_BODY[1] / 2 + 0.1, Z_N_LT + 0.01))
     mx, my, mw, md = N_MARK
-    lid = lid.cut(chirp(mx, my, mw, Z_N_BOT - 1, Z_N_BOT + md, mirror=True))
+    lid = lid.cut(chirp(mx, my, mw, Z_N_OUT - md, Z_N_OUT + 1))
     return {"Nomade_Corps": body, "Nomade_Fond": lid}, loc
 
 
 # ------------------------------------------------------------------ build / check
+BOARD = MOVE * TAG_PLACE.inverse            # dock frame -> board STEP frame
+
+
 def build():
-    out = {}
-    for variant, fn in (("Dock", dock), ("Nomade", nomade)):
-        parts, jloc = fn()
-        out[variant] = ({TAG["prefix"] + k: v.val().moved(MOVE) for k, v in parts.items()}, MOVE * jloc)
-    return out
+    """{variant: (parts in the board STEP frame, jack location in that frame)}"""
+    d, dloc = dock()
+    n, nloc = nomade()
+    return {"Dock": ({PREFIX + k: v.val().moved(BOARD) for k, v in d.items()}, BOARD * dloc),
+            "Nomade": ({PREFIX + k: v.val().moved(MOVE) for k, v in n.items()}, MOVE * nloc)}
 
 
 def import_solids(path, loc=None):
@@ -491,11 +529,11 @@ def _dims(s):
 
 
 def check(variant, parts, jloc):
-    print(f"[{variant}, tag {TAG_NAME}]")
+    print(f"[{variant}]")
     items = dict(parts)
     items["plug"] = import_solids(PLUG_STEP, MOVE * plug_location())
     items["jack"] = import_solids(JACK_STEP, jloc)
-    tag = {os.path.basename(p)[:-5]: import_solids(p) for p in TAG["files"]}
+    tag = {os.path.basename(p)[:-5]: import_solids(p) for p in TAG_FILES}
     items.update(tag)
     excl = latch_exclusion(jloc)
     ok = True
@@ -522,26 +560,29 @@ def check(variant, parts, jloc):
                 note = f"  (latch ramp ignored: {ign:.2f} mm3)" if ign > 0 else ""
                 print(f"  {a} / {b} : {vol:.4f} mm3{note}")
             ok &= vol < 1e-4
-    btn = tag[os.path.basename(TAG["files"][2])[:-5]][0]
+    btn = tag[PREFIX + "Bouton"][0]
     for n, p in parts.items():
         print(f"  clearance {n} - button : {p.distance(btn):.2f} mm")
     pcb = import_solids(os.path.join(FAB, "MeshTag_PCB_noUSBC.step"))
-    j5 = [s for s in pcb if abs(s.BoundingBox().xlen - 20.0) < 0.1 and s.BoundingBox().zmax < 0.5
-          and abs(-(s.Center().y - OY) - TAG_POGO[1]) < 1.0]
-    face_z = min(s.BoundingBox().zmin for s in j5)
-    nose_z = items["plug"][0].BoundingBox().zmax
+    j5 = [s for s in pcb if abs(s.BoundingBox().xlen - 20.0) < 0.1 and abs(OY - s.Center().y - TAG_POGO[1]) < 1.0
+          and s.BoundingBox().zmin > 0.5]
+    face_z = max(s.BoundingBox().zmax for s in j5) if j5 else float("nan")
+    nose_z = items["plug"][0].BoundingBox().zmin
     d = abs(nose_z - face_z)
     print(f"  plug nose z {nose_z:.3f} / J5 face z {face_z:.3f} : {d:.3f} mm")
-    ok &= d <= 0.05 and bool(j5)
-    if variant == "Nomade":     # inside the flat back of the tag
-        x0, y0, _ = TAG["back_flat"]
-        bb = parts[TAG["prefix"] + "Nomade_Corps"].BoundingBox()
+    ok &= bool(j5) and d <= 0.05
+    if variant == "Dock":
+        print(f"  tilt {TILT:.0f} deg; rear wall to s {S_REAR:.2f}, lip at s {S_LIP:.2f} "
+              f"(button cap from s {ALT.V5.BTN[1] - ALT.V5.CAP[1] / 2 - TAG_Y_EDGE:.2f})")
+    else:
+        fx, fy0, _ = FRONT_FLAT
+        bb = parts[PREFIX + "Nomade_Corps"].BoundingBox()
         fl = items["jack"][0].BoundingBox()
-        xmin, ymin = min(bb.xmin, fl.xmin) - OX, OY - bb.ymax
-        inside = xmin >= -x0 - 1e-6 and ymin >= y0 - 1e-6
-        print(f"  flat back x >= {-x0:.2f}, y >= {y0:.2f} : adapter x >= {xmin:.2f}, y >= {ymin:.2f}"
-              + ("" if inside else " (over the edge round, clear of it: collisions above)"))
-        ok &= inside or TAG_NAME == "v5"      # V5 edge fillet 1.5: the adapter overhangs it by 0.5
+        xmin, xmax, ymin = min(bb.xmin, fl.xmin) - OX, bb.xmax - OX, OY - bb.ymax
+        tol = 0.02          # loft / bounding-box slack on the 0-gap edge at y -12.25
+        inside = xmin >= -fx - tol and xmax <= fx + tol and ymin >= fy0 - tol
+        print(f"  flat front x {-fx:.2f} .. {fx:.2f}, y >= {fy0:.2f} : adapter x {xmin:.2f} .. {xmax:.2f}, y >= {ymin:.2f}")
+        ok &= inside
     return ok
 
 
@@ -563,23 +604,23 @@ def render(built):
         return pv.PolyData(np.array([(p.x, p.y, p.z) for p in verts]), np.hstack([[3, *t] for t in tris]))
 
     mat = {"dock": (DOCK_COL, 0.0, 0.55), "tag": (TAG_COL, 0.0, 0.6), "black": ("#0d0d0e", 0.0, 0.45),
-           "gold": (OR, 1.0, 0.3), "nickel": (CENDRE, 1.0, 0.3)}
+           "gold": (OR, 1.0, 0.3), "nickel": (CENDRE, 1.0, 0.3), "cable": ("#111113", 0.0, 0.7)}
     plug_mats = ["black", "nickel", "nickel", "gold", "gold", "gold", "gold"]
     jack_mats = ["black", "nickel", "black", "gold", "gold"]
-    tag = [mesh(s) for p in TAG["files"] for s in import_solids(p)]
 
-    def shot(actors, d, zoom, size=(760, 560)):
-        """Camera looking along -d (board STEP frame), z up, framed on the actors."""
+    def shot(actors, d, zoom, size=(760, 560), up=(0, 0, 1)):
+        """Camera looking along -d, framed on the actors."""
         pl = pv.Plotter(off_screen=True, window_size=size, lighting="none")
         pl.set_background(CARBONE, top=ARDOISE)
-        for pos, inten in (((1, -1, 2), 0.9), ((-1.5, 1, 1), 0.45), ((0, 0, -2), 0.35), ((2, 2, 0.5), 0.3)):
+        for pos, inten in (((1, -1, 2), 0.9), ((-1.5, 1, 1), 0.45), ((0, 0, -2), 0.35), ((2, 2, 0.5), 0.3),
+                           ((0, -2, 0.3), 0.35)):
             pl.add_light(pv.Light(position=pos, focal_point=(0, 0, 0), intensity=inten, positional=False))
         for m, key, off in actors:
             col, met, rough = mat[key]
             pl.add_mesh(m.translate(off, inplace=False), color=col, pbr=True, metallic=met, roughness=rough,
                         smooth_shading=True, split_sharp_edges=True)
         c = np.array(pl.bounds).reshape(3, 2).mean(axis=1)
-        pl.camera_position = [c + np.array(d), c, (0, 0, 1)]
+        pl.camera_position = [c + np.array(d), c, up]
         pl.reset_camera()
         pl.camera.zoom(zoom)
         pl.enable_anti_aliasing("ssaa")
@@ -587,12 +628,16 @@ def render(built):
         pl.close()
         return img
 
+    z0 = (0, 0, 0)
     for variant, (parts, jloc) in built.items():
+        # dock: shown in the dock frame (desk horizontal); adapter: in the board frame
+        view = TAG_PLACE * MOVE.inverse if variant == "Dock" else cq.Location()
         names = list(parts)
-        body, bottom = mesh(parts[names[0]]), mesh(parts[names[1]])
-        plug = [(mesh(s), plug_mats[i]) for i, s in enumerate(import_solids(PLUG_STEP, MOVE * plug_location()))]
-        jack = [(mesh(s), jack_mats[i]) for i, s in enumerate(import_solids(JACK_STEP, jloc))]
-        z0 = (0, 0, 0)
+        body, bottom = mesh(parts[names[0]].moved(view)), mesh(parts[names[1]].moved(view))
+        tag = [mesh(s.moved(view)) for p in TAG_FILES for s in import_solids(p)]
+        plug = [(mesh(s.moved(view)), plug_mats[i]) for i, s in enumerate(import_solids(PLUG_STEP, MOVE * plug_location()))]
+        jack = [(mesh(s.moved(view)), jack_mats[i]) for i, s in enumerate(import_solids(JACK_STEP, jloc))]
+        wire = [(mesh(s.val().moved(view)), k) for s, k in zip(cable(jloc), ("nickel", "cable"))]
 
         def group(meshes, key, off):
             return [(m, key, off) for m in meshes]
@@ -601,23 +646,22 @@ def render(built):
             return [(m, k, off_plug) for m, k in plug] + [(m, k, off_jack) for m, k in jack]
 
         mated = group(tag, "tag", z0) + [(body, "dock", z0), (bottom, "dock", z0)] + hw(z0, z0)
-        alone = [(body, "dock", z0)] + hw(z0, z0)
         if variant == "Dock":
-            expl = group(tag, "tag", (0, 0, 24)) + [(body, "dock", z0), (bottom, "dock", (0, 0, -30))] \
-                + hw((0, 0, -18), (0, 26, -14))
-            views = [shot(mated, (55, -110, 70), 1.3),
-                     shot(mated, (-60, 120, 45), 1.3),
-                     shot(alone, (35, -70, 110), 1.3),
-                     shot(expl, (-90, 90, 45), 1.25)]
+            expl = group(tag, "tag", (0, 10, 42)) + [(body, "dock", z0), (bottom, "dock", (0, 0, -26))] \
+                + hw((0, 0, 20), (0, 32, 0))
+            views = [shot(mated, (70, -120, 75), 1.05),
+                     shot(mated + [(m, k, z0) for m, k in wire], (-75, 120, 55), 1.5),
+                     shot([(body, "dock", z0)] + hw(z0, z0), (45, -90, 85), 1.3),
+                     shot(expl, (-110, -100, 40), 1.1)]
         else:
-            expl = group(tag, "tag", z0) + [(body, "dock", (0, 0, -14)), (bottom, "dock", (0, 0, -34))] \
-                + hw((0, 0, -24), (-22, 0, -14))
-            views = [shot(mated, (45, -70, -95), 1.0),
-                     shot(mated, (-100, -40, -40), 1.2),
-                     shot(alone, (25, -45, 70), 1.35),
-                     shot(expl, (-90, -95, -45), 1.25)]
+            expl = group(tag, "tag", z0) + [(body, "dock", (0, 0, 14)), (bottom, "dock", (0, 0, 34))] \
+                + hw((0, 0, 24), (-22, 0, 14))
+            views = [shot(mated, (45, -70, 95), 1.0),
+                     shot(mated + [(m, k, z0) for m, k in wire], (-100, -40, 40), 1.2),
+                     shot([(body, "dock", z0)] + hw(z0, z0), (55, -60, -75), 1.0),
+                     shot(expl, (-90, -95, 45), 1.2)]
         img = np.vstack([np.hstack(views[:2]), np.hstack(views[2:])])
-        out = os.path.join(HERE, f"{TAG['prefix']}{variant}.png")
+        out = os.path.join(HERE, f"{PREFIX}{variant}.png")
         plt.imsave(out, img)
         print("wrote", out)
 
@@ -625,6 +669,8 @@ def render(built):
 def main():
     built = build()
     ok = True
+    print(f"tilt {TILT:.0f} deg, slab {2 * D_X:.2f} x {D_Y_FRONT - D_Y_REAR:.2f} x {H:.2f}, "
+          f"lip s {S_LIP:.2f} at y {Y_LIP:.2f}, rear wall s {S_REAR:.2f} at y 0")
     for variant, (parts, _) in built.items():
         for name, s in parts.items():
             step = os.path.join(HERE, name + ".step")

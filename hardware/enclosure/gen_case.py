@@ -6,16 +6,18 @@
 Writes enclosure/MeshTag_Coque_Arriere, MeshTag_Coque_Avant and MeshTag_Bouton (+ the
 _court / _long plunger variants) (.step, .stl) in the frame of fab/MeshTag_PCB_noUSBC.step
 (KiCad STEP frame: X = 130 + x, Y = -110 - y), so they drop onto the board model in
-Onshape without any move. --check intersects the shells and the nominal button with
-every solid of that STEP and with each other.
+Onshape without any move. Each STEP is read back and must be one closed solid. --check
+also intersects the shells and the nominal button with every solid of that STEP and
+with each other (exit 1 on any collision or bad STEP).
 
 Design frame below: board centre, x right, y DOWN (as in KiCad / build_pcb.py), z from
 the board back face (board = z 0 .. 1), +z towards the front.
-  back shell  (bac)       z -4.39 .. 1.0 + lip: pogo window, pill button hole, LED
-                          pipes, 2 locating pins through the board, standoffs, battery
+  back shell  (bac)       z -4.39 .. 1.0 + lip: the control face: pill button hole, LED
+                          pipes; 2 locating pins through the board, standoffs, battery
                           pocket, keyring boss
-  front shell (couvercle) z 1.0 .. 5.57: pillars over the pins + pads on the module
-                          shields that clamp the board (nothing presses the battery)
+  front shell (couvercle) z 1.0 .. 5.57: the dock face: pogo window; pillars over the
+                          pins, a rib on the top strip and pads on the module shields
+                          that clamp the board (nothing presses the battery)
   button      (bouton)    pill cap 0.3 proud, inner flange, trapped between the back
                           shell and the KMR2 switch
 The joint plane is the board front face (z = 1.0). The back shell's inner lip enters
@@ -40,7 +42,7 @@ YC = Y_TOP + BOX_H / 2          # box centre y = 10.5
 R_OUT = 3.8                     # plan-view corner radius
 R_IN = R_OUT - WALL             # 2.6: clears the board corners R1 and the sharp battery corners
 EDGE = 1.5                      # fillet of the front / back perimeters
-Z_BACK, Z_FRONT = -4.39, 5.57   # pogo face -4.09 + 0.3 recess ; XIAO top 4.27 + 0.3 + 1.0
+Z_BACK, Z_FRONT = -4.39, 5.57   # battery back -3.09 - 0.3 - 1.0 ; XIAO top 4.27 + 0.3 + 1.0
 Z_JOINT = 1.0                   # board front face
 Z_BI, Z_FI = Z_BACK + FACE, Z_FRONT - FACE      # inner faces -3.39 / 4.57
 
@@ -50,10 +52,13 @@ BEAD_R = 0.3                    # bead radius on the lip; groove radius BEAD_R +
 BEADS = [-1.0, 22.0]            # y of the beads on both long sides
 
 # ---- features (board frame, from tools/build_pcb.py PLACE + measured STEP) ----
-# J5 nose 18 x 4: 0.4 of play all round, so the locating pins alone position the board
-# (J5 itself floats +-0.1 in its holes); its 20 mm collar stays 1.3 inside.
+# J5 on the front (base z 1-2, collar 20 mm z 2-3, nose 18 x 4 z 3-5): the nose goes
+# through a window of the front face with 0.4 of play all round, so the locating pins
+# alone position the board (J5 itself floats +-0.1 in its holes); its face stays 0.57
+# below the outer front face (the dock plug engages there), its collar 1.57 inside.
 POGO = (0.0, -9.5, 18.8, 4.8)
-BTN = (0.0, 10.0)                           # SW1 (KMR2, actuator top at z -1.99)
+POGO_TOP = 5.0
+BTN = (0.0, -6.6)                           # SW1 (KMR2, actuator top at z -1.99)
 BTN_TOP = -1.99
 CAP = (9.0, 4.4)                            # pill cap seen from outside (same R 2.2 as the pogo)
 CAP_GAP, FLANGE, FLANGE_T = 0.3, (11.0, 5.2), 0.6   # 0.3 all round: moving part in MJF
@@ -61,18 +66,21 @@ CAP_PROUD = 0.3                             # head stands 0.3 proud of the back:
 # Plunger-to-KMR2 gap per printed variant (KMR221 travel 0.25 +-0.1, MJF +-0.3 per part):
 # print the three, keep the one that clicks without being pressed at rest.
 BTN_GAPS = {"MeshTag_Bouton": 0.05, "MeshTag_Bouton_court": 0.20, "MeshTag_Bouton_long": -0.05}
-LEDS = [(-2.5, 0.5), (2.5, 0.5)]            # D1 / D2 on the back, top at z -0.54 (STEP)
+LEDS = [(-2.5, 1.5), (2.5, 1.5)]            # D1 / D2 on the back, top at z -0.54 (STEP)
 LED_TOP = -0.54
 KEY = (16.2, 31.2, 5.0)                     # keyring hole, concentric with the outer corner
 PINS = [(15.9, -9.9, 1.7), (-15.9, 7.6, 1.4)]   # build_pcb.py LOCATING_HOLES (NPTH 2.2), post radius
 PIN_D, PIN_TOP = 1.8, 0.9                   # 0.2 radial play; tip 0.1 under the board front face
-BACK_POSTS = [(-16.6, -10.6), (16.6, 10.6), (-7.0, 5.0), (10.0, 4.5)]   # clear of U1 pads 19/20 (THT)
-FRONT_POSTS = [(-16.6, -10.6)]
-FRONT_PADS = [  # (x0, y0, x1, y1, z_bottom): Wio shield 3.96, XIAO shield 4.27
-    (-14.0, -3.0, -9.0, 2.0, 4.06),
-    (6.0, -1.0, 12.0, 5.0, 4.37),
+# Back standoffs (to the board back face): corners and centre, clear of U1 pads 19/20
+# (THT) and of the test points; (+-7.5 ; -9.5) sit right under the J5 magnets and take
+# the push of the dock's spring pins.
+BACK_POSTS = [(-16.6, -10.6), (16.6, 10.6), (-7.0, 5.0), (10.0, 4.5), (-7.5, -9.5), (7.5, -9.5)]
+FRONT_PADS = [  # (x0, y0, x1, y1, z_bottom) on the board front face (1.0) or a shield
+    (-17.4, -11.85, -11.0, -10.45, Z_JOINT),    # top strip, between the board edge and C1/C2/R1/R2 (0.35)
+    (-14.0, -3.0, -9.0, 2.0, 4.06),             # Wio shield 3.96
+    (6.0, -1.0, 12.0, 5.0, 4.37),               # XIAO shield 4.27
 ]   # no pad on the battery: 0.65 above + 0.3 below are left for swelling (~13 %)
-BAT_RIB = [(-13.5, -6.0), (6.0, 11.7)]      # rib between board and battery, open at the flange
+BAT_RIB = [(-13.5, 11.7)]                   # rib between board and battery (wires pass at x < -13.5)
 BAT_STOPS = [(-18.8, 18.0, -17.9, 28.0), (-14.0, 33.3, 8.0, 33.8)]  # left / bottom battery stops (0.3)
 
 
@@ -129,9 +137,7 @@ def build():
     # opening notch, bottom edge, centre
     front = front.cut(block(-3.0, YC + BOX_H / 2 - WALL + LIP_T, 3.0, YC + BOX_H / 2 + 1, Z_JOINT - 0.1, Z_JOINT + 0.8))
 
-    # ---- back shell features ----
-    px, py, pl, pw = POGO
-    back = back.cut(pill(px, py, pl, pw, Z_BACK - 1, Z_BI + 1))
+    # ---- back shell features (control face) ----
     bx, by = BTN
     back = back.cut(pill(bx, by, CAP[0] + 2 * CAP_GAP, CAP[1] + 2 * CAP_GAP, Z_BACK - 1, Z_BI + 0.01))
 
@@ -151,9 +157,9 @@ def build():
     for x0, y0, x1, y1 in BAT_STOPS:
         back = back.union(block(x0, y0, x1, y1, Z_BI - 0.01, Z_JOINT))
 
-    # ---- front shell features ----
-    for x, y in FRONT_POSTS:
-        front = front.union(cyl(x, y, 1.2, Z_JOINT, Z_FI + 0.01))
+    # ---- front shell features (dock face) ----
+    px, py, pl, pw = POGO
+    front = front.cut(pill(px, py, pl, pw, Z_FI - 1, Z_FRONT + 1))
     for x, y, r in PINS:      # solid pillars: the pin tips stay inside the board
         front = front.union(cyl(x, y, r, Z_JOINT, Z_FI + 0.01))
     for x0, y0, x1, y1, zb in FRONT_PADS:
@@ -178,10 +184,27 @@ def build():
     return {name: part.val().moved(move) for name, part in parts}
 
 
-def check(parts):
-    """Collisions of the shells and the nominal button with the board STEP and each other
-    (the button variants only differ by their plunger length)."""
-    parts = {k: v for k, v in parts.items() if k not in BTN_GAPS or k == "MeshTag_Bouton"}
+def export(parts, folder):
+    """STEP + STL per part; each STEP is read back and must be one closed solid of the same
+    volume (what Onshape will see). Returns False if one is not."""
+    ok = True
+    for name, s in parts.items():
+        step = os.path.join(folder, name + ".step")
+        cq.exporters.export(cq.Workplane().add(s), step)
+        cq.exporters.export(cq.Workplane().add(s), os.path.join(folder, name + ".stl"), tolerance=0.01, angularTolerance=0.05)
+        read = cq.importers.importStep(step).solids().vals()
+        rt = len(read) == 1 and abs(read[0].Volume() - s.Volume()) < 1e-3 * s.Volume()
+        ok &= rt
+        bb = s.BoundingBox()
+        print(f"{name}: {bb.xlen:.2f} x {bb.ylen:.2f} x {bb.zlen:.2f} mm, {s.Volume()/1000:.2f} cm3, "
+              f"valid={s.isValid()}, STEP {'OK' if rt else 'NOT A SOLID'}")
+    return ok
+
+
+def check(parts, shells):
+    """Collisions of `parts` (the shells and the nominal button: the variants only differ
+    by their plunger length) with the board STEP and each other, then the smallest gaps of
+    the `shells` to the board and the battery."""
     pcb = cq.importers.importStep(os.path.join(FAB, "MeshTag_PCB_noUSBC.step")).solids().vals()
     ok = True
     for name, shell in parts.items():
@@ -202,18 +225,22 @@ def check(parts):
             v = parts[a].intersect(parts[b]).Volume()
             print(f"  {a} / {b} : {v:.4f} mm3")
             ok &= v < 1e-4
+    targets = {
+        "carte": [s for s in pcb if s.BoundingBox().xlen > 30 and s.BoundingBox().zlen < 1.2],
+        "batterie": [s for s in pcb if s.BoundingBox().zlen > 6.5],
+    }
+    for name in shells:
+        for tname, solids in targets.items():
+            print(f"  jeu {name} / {tname} : {min(parts[name].distance(s) for s in solids):.2f} mm")
     return ok
 
 
 def main():
     parts = build()
-    for name, s in parts.items():
-        cq.exporters.export(cq.Workplane().add(s), os.path.join(HERE, name + ".step"))
-        cq.exporters.export(cq.Workplane().add(s), os.path.join(HERE, name + ".stl"), tolerance=0.01, angularTolerance=0.05)
-        bb = s.BoundingBox()
-        print(f"{name}: {bb.xlen:.2f} x {bb.ylen:.2f} x {bb.zlen:.2f} mm, {s.Volume()/1000:.2f} cm3, valid={s.isValid()}")
+    ok = export(parts, HERE)
     if "--check" in sys.argv:
-        ok = check(parts)
+        ok &= check({k: v for k, v in parts.items() if k not in BTN_GAPS or k == "MeshTag_Bouton"},
+                    ("MeshTag_Coque_Arriere", "MeshTag_Coque_Avant"))
         print("fit OK" if ok else "fit FAILED")
         sys.exit(0 if ok else 1)
 

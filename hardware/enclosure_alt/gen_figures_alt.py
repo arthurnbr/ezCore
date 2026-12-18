@@ -4,8 +4,9 @@
     cd hardware/enclosure_alt && uv run --python 3.12 --with cadquery --with matplotlib \
         --with pyvista python gen_figures_alt.py
 
-Writes ezCORE_Coque_Alt.png (front 3/4, back 3/4, bottom edge close-up, exploded) and
-the four views alone at full size: ezCORE_Coque_Alt_face.png, _dos, _profil, _eclate.
+Writes ezCORE_Coque_Alt.png (back = control face 3/4, front = dock face 3/4, bottom edge
+close-up, exploded) and the four views alone at full size: ezCORE_Coque_Alt_dos.png,
+_face, _profil, _eclate.
 Palette from the brand: shells Graphite #151517 (dyed PA12, satin), button Ardoise
 #2B2B2E (matte), pogo contacts Or #C9A54C, background Carbone #0A0A0B.
 """
@@ -42,10 +43,14 @@ def mesh(shape, tol=0.01):
 def load():
     parts = [mesh(cq.importers.importStep(os.path.join(HERE, n + ".step")).val()) for n in NAMES]
     pcb = cq.importers.importStep(os.path.join(G.FAB, "MeshTag_PCB_noUSBC.step")).solids().vals()
-    board = []
+    board, pogo = [], []
     for s in pcb:
         b = s.BoundingBox()
-        if b.xlen > 30 and b.zlen < 1.2:
+        in_j5 = b.xmin - G.OX > -10.1 and b.xmax - G.OX < 10.1 and G.OY - b.ymax > -11.6 \
+            and G.OY - b.ymin < -7.4 and b.zmax > 4.9      # J5 body, magnets, contacts (front)
+        if in_j5 and b.xlen > 15:
+            style = dict(color="#141416", pbr=True, metallic=0.0, roughness=0.55)       # J5 housing
+        elif b.xlen > 30 and b.zlen < 1.2:
             style = dict(color="#16261c", pbr=True, metallic=0.0, roughness=0.5)          # board
         elif b.zlen > 6.5:
             style = dict(color=CENDRE, pbr=True, metallic=0.6, roughness=0.45)          # LiPo pouch
@@ -56,12 +61,14 @@ def load():
         else:
             style = dict(color="#2a2a2d", pbr=True, metallic=0.2, roughness=0.5)
         board.append((mesh(s, 0.03), style))
+        if in_j5:
+            pogo.append(board[-1])
     # clear epoxy flush in the two light dots
     dots = []
     for lx, ly in G.V5.LEDS:
         c = cq.Solid.makeCylinder(G.DOT_D / 2 - 0.01, G.FACE, G.V(lx + G.OX, ly - G.OY, G.Z_BACK))
         dots.append((mesh(c, 0.005), EPOXY))
-    return parts, board, dots
+    return parts, board, pogo, dots
 
 
 def studio(p, cam, focal, up):
@@ -102,13 +109,12 @@ def shot(actors, cam, focal, up=(0, 1, 0), zoom=1.0, size=(W, H)):
 
 
 def main():
-    (back, front, btn), board, dots = load()
+    (back, front, btn), board, pogo, dots = load()
     c = np.array(back.center)
-    closed = [(back, SHELL), (front, SHELL), (btn, BUTTON)] + dots + \
-        [(m, s) for m, s in board if s is GOLD]
-    # lying flat, eyelet corner towards the camera
-    face = shot(closed, c + (62, -88, 92), c, up=(0, 0, 1), zoom=1.0)
+    closed = [(back, SHELL), (front, SHELL), (btn, BUTTON)] + dots + pogo
+    # lying flat, eyelet corner towards the camera: control face (hero), dock face
     dos = shot(closed, c + (-62, -88, -92), c, up=(0, 0, -1), zoom=1.0)
+    face = shot(closed, c + (62, -88, 92), c, up=(0, 0, 1), zoom=1.0)
     # low view of the bottom edge: profile, shadow gap, opening notch, eyelet
     e = np.array((G.OX + 6, G.OY - (G.YC + G.B), 0.6))
     edge = shot(closed, e + (38, -100, 24), e + (0, 4, 2.5), up=(0, 0, 1), zoom=1.6)
@@ -117,9 +123,9 @@ def main():
         [(d.translate((0, 0, -16), inplace=False), s) for d, s in dots] + board
     eclate = shot(ex, c + (95, -120, 70), c + (0, 0, -1), up=(0, 0, 1), zoom=0.78)
 
-    for name, img in (("face", face), ("dos", dos), ("profil", edge), ("eclate", eclate)):
+    for name, img in (("dos", dos), ("face", face), ("profil", edge), ("eclate", eclate)):
         plt.imsave(os.path.join(HERE, f"ezCORE_Coque_Alt_{name}.png"), img)
-    small = [img[::2, ::2] for img in (face, dos, edge, eclate)]
+    small = [img[::2, ::2] for img in (dos, face, edge, eclate)]
     out = os.path.join(HERE, "ezCORE_Coque_Alt.png")
     plt.imsave(out, np.vstack([np.hstack(small[:2]), np.hstack(small[2:])]))
     print("wrote", out)

@@ -3,16 +3,17 @@
 
 Flat layout: the LiPo 702030 sits BESIDE the board (below it in Y), not under it, so
 the device is as thin as the tallest stack (XIAO 3.27 + PCB 1.0 + pogo 4.0).
-Front: a strip along the top edge for the pogo tails, the ESD chip and the LED
-resistors; below it Wio-SX1262 | XIAO turned 90 deg (BLE antenna on the right edge).
-Slide switch SW3 under the Wio, actuator inside the board outline: a test / storage
-cut-off reachable only with the box open (on/off in use = long press on SW1,
-MeshCore System OFF). Back, on the vertical axis of the device: pogo J5
-horizontal along the top edge, the red/green LEDs halfway down (clear of the finger
-on the button), then button SW1 at mid-height of the whole device (board +
-battery). The battery is pushed left so the
-box keeps a free bottom-right corner for a keyring / carabiner hole, opposite the
-pogo. Board 36 x 24 mm, JLC 2-layer rules.
+Front (module face = the device's dock face): magnetic pogo J5 horizontal along the
+top edge, flanked by the LED resistors (left) and the ESD chip (right); below it
+Wio-SX1262 | XIAO turned 90 deg (BLE antenna on the right edge). Slide switch SW3
+under the Wio, actuator inside the board outline: a test / storage cut-off reachable
+only with the box open (on/off in use = long press on SW1, MeshCore System OFF).
+Back (the device's face with the controls and the logo), on its vertical axis from the
+pogo end: button SW1 just past the pogo tails, then the red/green LEDs, then (on the
+box) the logo. Docked, the pogo face lies on the dock and the button, the LEDs and the
+logo face the user. The battery is pushed left so the box keeps a free bottom-right
+corner for a keyring / carabiner hole, opposite the pogo. Board 36 x 24 mm, JLC
+2-layer rules.
 
     build_pcb.py           place parts, outline, rule areas, net classes -> MeshTag.kicad_pcb
     build_pcb.py finalize  (after routing) GND pours on both layers, fill
@@ -58,10 +59,11 @@ SOLID_GND = ("C1", "C2", "C5", "C6")
 
 # ref: (cx, cy, rotation_deg, back_side)
 PLACE = {
-    # front, top strip (y -12 .. -7.3): LED resistors | pogo tails x -4.6 .. 4.6 | ESD, 3V3 caps
+    # front, top strip (y -12 .. -6.7): 3V3 caps, LED resistors | pogo J5 x -10.4 .. 10.4 | ESD
+    "C1": (-16.9, -9.6, 90, False), "C2": (-15.5, -9.6, 90, False),  # 3V3
     "R1": (-14.0, -9.6, 90, False), "R2": (-12.2, -9.6, 90, False),
-    "U3": (7.0, -9.6, 0, False),        # USB ESD, next to the pogo tails
-    "C1": (10.0, -9.6, 90, False), "C2": (11.5, -9.6, 90, False),   # 3V3
+    "J5": (0.0, -9.5, 0, False),        # magnetic pogo, horizontal, top edge, on the dock face
+    "U3": (12.5, -9.6, 90, False),      # USB ESD, right of the pogo body, clear of H1
     # front: Wio left | XIAO right (USB end left, antenna end on the right edge)
     "U2": (-11.57, -0.67, 0, False),
     "U1": (7.115, 2.19, 90, False),
@@ -70,10 +72,9 @@ PLACE = {
     "C6": (-4.2, 6.85, 90, False),      # Wio VCC bulk, under C5
     # battery cut-off, hidden in the box: actuator tip 0.5 inside the bottom edge
     "SW3": (-9.4, 8.8, 0, False),
-    # back, on the device's vertical axis
-    "J5": (0.0, -9.5, 0, True),         # magnetic pogo, horizontal, top edge
-    "SW1": (0.0, 10.0, 180, True),        # user button, mid-height of the device; SH lug inward
-    "D1": (-2.5, 0.5, 0, True), "D2": (2.5, 0.5, 0, True),          # red / green LED, halfway pogo -> button
+    # back, on the device's vertical axis, from the pogo end: button, LEDs (logo on the box)
+    "SW1": (0.0, -6.6, 180, True),        # user button, 0.3 clear of the J5 tail pads; SH lug inward
+    "D1": (-2.5, 1.5, 0, True), "D2": (2.5, 1.5, 0, True),          # red / green LED, 8.1 past the button
     "TP7": (-15.0, 0.0, 0, True),                                   # 3V3 (probe VTref)
     "TP1": (-13.0, 0.0, 0, True), "TP2": (-11.0, 0.0, 0, True),     # RST, SWDIO
     "TP3": (-9.0, 0.0, 0, True), "TP4": (-7.0, 0.0, 0, True),       # SWCLK, GND
