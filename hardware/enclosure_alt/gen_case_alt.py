@@ -13,8 +13,8 @@ What is shared with V5 (imported from ../enclosure/gen_case.py): board frame, z 
 (back -4.39, joint 1.0, front 5.57, inner faces -3.39 / 4.57), wall 1.2 / faces 1.0,
 the snap joint (lip 0.55 x 1.2, gap 0.1, beads R 0.3), locating pins H1/H2, posts,
 rib and pads, battery rib, pogo window 18.8 x 4.8 at (0 ; -9.5) in the front (dock)
-face, LED pipes at (-/+2.5 ; 1.5), pill button at (0 ; -6.6) and its three plunger
-variants in the back (control) face.
+face, LED pipes at (-/+2.5 ; 1.5), button centre (0 ; -6.6) and its three plunger
+lengths in the back (control) face.
 
 What is new (outside only):
 - plan: rounded rectangle 43.0 x 52.5 whose corners are superellipse quarters
@@ -27,10 +27,13 @@ What is new (outside only):
 - keyring: a Ø 4.6 eyelet set on the diagonal of the bottom-right corner so the corner
   reads as a ring of almost constant width (2.4 at the apex, 2.6 to the flats), edges
   rounded R 0.6 on both faces (no drilled look);
-- front (dock face): the pogo window and nothing else; back (control face), on the
-  x = 0 axis at an 8.1 pitch: pill button 0.2 proud, two 1.2 light dots flush, the
-  Chirp mark (brand/mark.py) debossed 0.3.
+- front (dock face): the pogo window and nothing else; back (control face), read eyelet
+  up, on the x = 0 axis: a square pebble button 6.2 x 6.2 (hull outline function, R 2.4)
+  0.2 proud, two 1.2 light dots flush whose outer edges line up with the button, and
+  the Chirp mark (brand/mark.py) debossed 0.3, 12.4 wide, at the golden ratio of the face
+  height from the pogo end (y 16.2).
 """
+import collections
 import math
 import os
 import sys
@@ -70,14 +73,19 @@ NOTCH_W, NOTCH_H = 6.0, 0.7     # opening notch in the front skin, bottom edge, 
 BEADS = V5.BEADS
 KEY_D, KEY_BAR, KEY_WALL = 4.6, 2.4, 1.0   # eyelet Ø, material at the corner apex, boss wall
 KEY_ROUND = 0.6                 # fillet of the eyelet edges on both faces
-MARK_W, MARK_DEPTH = 12.0, 0.3  # Chirp width (stroke 1.24), deboss depth
-# Back face, x = 0: button -6.6 -> LEDs 1.5 -> Chirp 9.6, the same 8.1 pitch; 9.6 is also
-# 0.4 above the middle of the box (optical centre).
-MARK_C = (0.0, V5.LEDS[0][1] + (V5.LEDS[0][1] - V5.BTN[1]))
-
-# ---- back side ----
-CAP_PROUD = 0.2
+# ---- control face (back), read eyelet up as the tag hangs: button + LEDs as a tight
+# group near the pogo end, the Chirp alone above them ----
 DOT_D, PIPE_D, PIPE_OD = 1.2, 1.8, 2.8
+CAP_PROUD, CAP_GAP = 0.2, 0.3   # button head proud of the back, play all round (MJF)
+# Button = the ezCORE pebble outline (superellipse n 4 corners, same function as the hull)
+# made square: 6.2 x 6.2, 6.2 = the outer span of the two light dots (+-2.5 + 0.6), so the
+# button and LED edges line up; corner R 2.4 (flats 1.4): a soft squircle.
+BTN_W = 2 * (abs(V5.LEDS[0][0]) + DOT_D / 2)
+BTN_R = 2.4
+FLANGE_LAP, FLANGE_T = 0.7, 0.6 # inner flange: 0.7 past the hole all round, keeps the button in
+MARK_W, MARK_DEPTH = 12.4, 0.3  # Chirp width = 2 x the button (stroke 1.27), deboss depth
+# Chirp at the golden ratio of the face height, from the pogo end: 61.8 % of 52.5
+MARK_C = (0.0, round(YC - B + 0.618 * 2 * B, 1))
 BAT_STOPS = [(-21.5, 18.0, -17.9, 28.0), (-14.0, 33.3, 8.0, 37.0)]  # V5 stops, run into the wall
 
 PREFIX = "ezCORE_"
@@ -105,10 +113,16 @@ def resample(pts, k):
     return out
 
 
-def corner_pts(d, sx, sy, t0, t1, k=24):
+# pebble plan outline: half extents (a, b), corner radius r, centre (cx, cy)
+Outline = collections.namedtuple("Outline", "a b r cx cy")
+HULL = Outline(A, B, RC, 0.0, YC)
+BTN_SHAPE = Outline(BTN_W / 2, BTN_W / 2, BTN_R, *V5.BTN)
+
+
+def corner_pts(d, sx, sy, t0, t1, k=24, shape=HULL):
     """Plan corner (sx, sy) of the outline inset by d, from angle t0 to t1, board frame."""
-    r = RC - d
-    cx, cy = sx * (A - RC), YC + sy * (B - RC)
+    r = shape.r - d
+    cx, cy = shape.cx + sx * (shape.a - shape.r), shape.cy + sy * (shape.b - shape.r)
     fine = []
     for i in range(801):
         u, v = se(t0 + (t1 - t0) * i / 800, NP)
@@ -116,13 +130,13 @@ def corner_pts(d, sx, sy, t0, t1, k=24):
     return resample(fine, k)
 
 
-def plan_wire(d, z):
+def plan_wire(d, z, shape=HULL):
     """Closed outline inset by d at height z: 4 flats + 4 superellipse corners (G2)."""
     q = math.pi / 2
     corners = [(1, 1, 0, q), (-1, 1, q, 0), (-1, -1, 0, q), (1, -1, q, 0)]
     edges, first, prev = [], None, None
     for sx, sy, t0, t1 in corners:
-        pts = corner_pts(d, sx, sy, t0, t1)
+        pts = corner_pts(d, sx, sy, t0, t1, shape=shape)
         if prev is None:
             first = pts[0]
         else:
@@ -136,8 +150,8 @@ def plan_wire(d, z):
     return cq.Wire.assembleEdges(edges)
 
 
-def prism(d, z0, z1):
-    return cq.Workplane().add(cq.Solid.extrudeLinear(cq.Face.makeFromWires(plan_wire(d, z0)), cq.Vector(0, 0, z1 - z0)))
+def prism(d, z0, z1, shape=HULL):
+    return cq.Workplane().add(cq.Solid.extrudeLinear(cq.Face.makeFromWires(plan_wire(d, z0, shape)), cq.Vector(0, 0, z1 - z0)))
 
 
 def edge_profile(dw, hf, vf, hb, vb, zt, zb, kf=14, kb=12):
@@ -152,16 +166,16 @@ def edge_profile(dw, hf, vf, hb, vb, zt, zb, kf=14, kb=12):
     return quarter(hf, vf, zt, 1, kf) + quarter(hb, vb, zb, -1, kb)[::-1]
 
 
-def pebble(dw, profile):
+def pebble(dw, profile, shape=HULL):
     """Front blend (loft) + straight band (exact prism, inset dw) + back blend (loft):
     the joint, lip and shadow gap only ever cut the exact band."""
     za, zb = Z_BAND[1], Z_BAND[0]
 
     def loft(pts):
-        return cq.Workplane().add(cq.Solid.makeLoft([plan_wire(d, z) for d, z in pts], ruled=False))
+        return cq.Workplane().add(cq.Solid.makeLoft([plan_wire(d, z, shape) for d, z in pts], ruled=False))
     top = loft([p for p in profile if p[1] >= za - 1e-9])
     bot = loft([p for p in profile if p[1] <= zb + 1e-9])
-    return top.union(prism(dw, zb, za)).union(bot)
+    return top.union(prism(dw, zb, za, shape)).union(bot)
 
 
 def outer_solid():
@@ -182,7 +196,8 @@ def key_centre():
 
 def chirp(z0, z1):
     """The Chirp mark (brand/mark.py), MARK_W wide, centred on MARK_C, as a solid. Mirrored
-    in x: it is read from the back (frequency rising left to right, top up)."""
+    in y: it is read from the back with the eyelet up (seen from the back with +y up,
+    +x is on the right), frequency rising left to right."""
     gx0, gy0, gx1, gy1 = mark.bbox()
     s = MARK_W / (gx1 - gx0)
     gcx, gcy = (gx0 + gx1) / 2, (gy0 + gy1) / 2
@@ -190,7 +205,7 @@ def chirp(z0, z1):
     spine = cq.Wire.assembleEdges([cq.Edge.makeSpline([V(*p, z0) for p in pts])])
     outline = spine.offset2D(mark.STROKE * s / 2, "arc")[0]
     solid = cq.Solid.extrudeLinear(cq.Face.makeFromWires(outline), cq.Vector(0, 0, z1 - z0))
-    solid = solid.mirror("YZ", V(*MARK_C))
+    solid = solid.mirror("XZ", V(*MARK_C))
     # offset curves do not survive a STEP round trip (the shell comes back open): NURBS
     return cq.Workplane().add(cq.Shape.cast(BRepBuilderAPI_NurbsConvert(solid.wrapped, True).Shape()))
 
@@ -231,8 +246,7 @@ def build():
 
     # ---- back shell = control face (V5 positions): button, light dots, Chirp ----
     bx, by = V5.BTN
-    cap_w, cap_h = V5.CAP
-    back = back.cut(pill(bx, by, cap_w + 2 * V5.CAP_GAP, cap_h + 2 * V5.CAP_GAP, Z_BACK - 1, Z_BI + 0.01))
+    back = back.cut(prism(-CAP_GAP, Z_BACK - 1, Z_BI + 0.01, BTN_SHAPE))
     # light pipes: opaque tube down to 0.1 over the LED, Ø 1.8 bore, Ø 1.2 dot through the
     # face (both filled flush with clear epoxy)
     for lx, ly in V5.LEDS:
@@ -267,12 +281,12 @@ def build():
     back = round_key(back, (kx, ky), lambda z: z < Z_BI)
     front = round_key(front, (kx, ky), lambda z: z > Z_FI)
 
-    # ---- pill button: head CAP_PROUD out of the back, flange inside, plunger on the KMR2 ----
+    # ---- pebble button: head CAP_PROUD out of the back, flange inside, plunger on the KMR2 ----
     parts = [(PREFIX + "Coque_Arriere", back), (PREFIX + "Coque_Avant", front)]
     for name, gap in BTN_GAPS.items():
-        cap = pill(bx, by, cap_w, cap_h, Z_BACK - CAP_PROUD, Z_BI).faces("<Z").edges().fillet(0.3)
-        cap = cap.union(pill(bx, by, V5.FLANGE[0], V5.FLANGE[1], Z_BI, Z_BI + V5.FLANGE_T))
-        cap = cap.union(cyl(bx, by, 1.0, Z_BI + V5.FLANGE_T - 0.01, V5.BTN_TOP - gap))
+        cap = prism(0.0, Z_BACK - CAP_PROUD, Z_BI, BTN_SHAPE).faces("<Z").edges().fillet(0.3)
+        cap = cap.union(prism(-CAP_GAP - FLANGE_LAP, Z_BI, Z_BI + FLANGE_T, BTN_SHAPE))
+        cap = cap.union(cyl(bx, by, 1.0, Z_BI + FLANGE_T - 0.01, V5.BTN_TOP - gap))
         parts.append((name, cap))
 
     move = cq.Location(cq.Vector(OX, OY, 0))

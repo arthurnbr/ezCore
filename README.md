@@ -211,18 +211,21 @@ Modèles pour Onshape (`tools/export_step.py`) : `hardware/fab/MeshTag_PCB_noUSB
 
 ```bash
 cd hardware/enclosure_alt && uv run --python 3.12 --with cadquery python gen_case_alt.py --check
-uv run --python 3.12 --with cadquery --with matplotlib --with pyvista python gen_figures_alt.py
+uv run --python 3.12 --with cadquery --with matplotlib --with pyvista --with scipy \
+    python gen_figures_alt.py            # --dark : jeu sombre seul, --studio : packshots seuls
 ```
 
 Même intérieur que la V5 (importé de `gen_case.py` : plans z, parois 1,2 / faces 1,0,
 lèvre et bourrelets, pions H1/H2, appuis, nervure et cales, poche batterie, fenêtre
-pogo, LED, bouton et ses trois poussoirs ; export et `--check` aussi), dans une forme
-extérieure à l'identité ezCORE : un galet sombre, continu, sans rien de superflu.
-Écrit `ezCORE_Coque_Arriere`, `ezCORE_Coque_Avant`, `ezCORE_Bouton` (+ `_court`,
-`_long`) (`.step`, `.stl`) dans le repère du STEP de la carte ; chaque STEP est relu
-et doit redonner un solide fermé. `--check` : collisions avec
-`fab/MeshTag_PCB_noUSBC.step` et entre pièces (aucune), jeux mini carte / batterie.
-Rendus : `ezCORE_Coque_Alt.png` (+ `_dos`, `_face`, `_profil`, `_eclate`).
+pogo, LED ; export et `--check` aussi), dans une forme extérieure à l'identité ezCORE :
+un galet sombre, continu, sans rien de superflu. Écrit `ezCORE_Coque_Arriere`,
+`ezCORE_Coque_Avant`, `ezCORE_Bouton` (+ `_court`, `_long`) (`.step`, `.stl`) dans le
+repère du STEP de la carte ; chaque STEP est relu et doit redonner un solide fermé.
+`--check` : collisions avec `fab/MeshTag_PCB_noUSBC.step` et entre pièces (aucune),
+jeux mini carte / batterie. Rendus : jeu sombre `ezCORE_Coque_Alt.png` (+ `_dos`,
+`_face`, `_profil`, `_eclate`) et packshots fond studio blanc `ezCORE_Coque_Studio.png`
+(+ `_heros` 2400 px, `_commandes` vue orthogonale de la face de commande, `_pogo`,
+`_profil`).
 
 | | V5 | ezCORE |
 |---|---|---|
@@ -232,11 +235,11 @@ Rendus : `ezCORE_Coque_Alt.png` (+ `_dos`, `_face`, `_profil`, `_eclate`).
 | Arêtes | congés 1,5 | superellipse n 3 : avant 4,0 × 3,0, arrière 3,0 × 2,5 |
 | Joint | arête vive | gorge d'ombre 0,4 × 0,3 sur le bandeau |
 | Face avant (dock) | fenêtre pogo | fenêtre pogo, axe à 6,75 du haut, rien d'autre |
-| Face arrière (commandes) | bouton, LED | bouton, LED, Chirp |
+| Face arrière (commandes) | bouton, LED | bouton, LED, Chirp au nombre d'or |
 | Porte-clés | Ø 5 percé à (16,2 ; 31,2) | œillet Ø 4,6 à (16,59 ; 31,34), bords R 0,6 |
 | LED | trous Ø 1,8 | points Ø 1,2 affleurants |
-| Bouton | dépasse de 0,3 | dépasse de 0,2 |
-| Volume coques | 3,17 + 2,48 cm³ | 3,68 + 2,77 cm³ |
+| Bouton | pilule 9,0 × 4,4, dépasse de 0,3 | galet carré 6,2 × 6,2 R 2,4, dépasse de 0,2 |
+| Volume coques | 3,17 + 2,48 cm³ | 3,67 + 2,77 cm³ |
 
 - **Forme** : angles en quart de superellipse (|u|⁴ + |v|⁴ = 1, R 10), profil de même
   famille (n 3) raccordé à un bandeau droit z −1,89 … +2,57 : aucune ligne de tangence
@@ -254,13 +257,20 @@ Rendus : `ezCORE_Coque_Alt.png` (+ `_dos`, `_face`, `_profil`, `_eclate`).
 - **Face avant = face dock** : seule la fenêtre pogo 18,8 × 4,8 à (0 ; −9,5), nez 0,57
   en retrait ; ses bouts restent 0,35 avant le début du galbe. Les contacts dorés du
   pogo sont le seul éclat de l'objet.
-- **Face arrière = face de commande**, sur l'axe x = 0, au même pas de 8,1 : bouton
-  pilule 9,0 × 4,4 à (0 ; −6,6) qui dépasse de 0,2 (bord R 0,3), deux points lumineux
-  Ø 1,2 traversant la face (alésage Ø 1,8 dans les tubes Ø 2,8, le tout rempli
-  d'époxy transparente affleurante) à (∓2,5 ; 1,5), puis le **Chirp** (`brand/mark.py`)
-  embouti de 0,3, 12,0 × 6,6, trait 1,23, centré à (0 ; 9,6) : 0,4 au-dessus du milieu
-  de la boîte (centre optique). Il est tracé en miroir pour se lire depuis le dos
-  (fréquence croissante de gauche à droite).
+- **Face arrière = face de commande**, lue œillet en haut (le porte-clés pend), sur
+  l'axe x = 0 :
+  - **bouton** = le galet ezCORE en carré (même fonction de contour que la coque,
+    superellipse n 4) : 6,2 × 6,2, R 2,4, centre (0 ; −6,6), dépasse de 0,2 (bord R 0,3),
+    jeu 0,3 (trou 6,8 × 6,8), collerette intérieure 8,2 × 8,2 × 0,6 (il ne peut pas
+    tourner : contour non circulaire), trois poussoirs `_court` / nominal / `_long` ;
+  - **LED** : deux points Ø 1,2 traversant la face (alésage Ø 1,8 dans les tubes Ø 2,8,
+    le tout rempli d'époxy transparente affleurante) à (∓2,5 ; 1,5) : leurs bords
+    extérieurs (±3,1) prolongent ceux du bouton. Bouton + LED forment un groupe serré
+    côté pogo ;
+  - **Chirp** (`brand/mark.py`) seul au-dessus, embouti de 0,3, 12,4 × 6,8 (2 × le
+    bouton), trait 1,27, centré à (0 ; 16,2) : au **nombre d'or** de la hauteur depuis le
+    bord côté pogo (61,8 % de 52,5). Il se lit œillet en haut, fréquence croissante de
+    gauche à droite. Derrière : la face de 1,0 au-dessus de la poche batterie (0,7 restant).
 - **Porte-clés** : œillet Ø 4,6 sur la diagonale de l'angle bas droit, l'angle se lit
   comme un anneau de largeur presque constante (2,4 à la pointe, 2,6 vers les flancs),
   bords arrondis R 0,6 sur les deux faces ; fût Ø 6,6 dans la cavité, à 0,9 de la batterie.
@@ -271,10 +281,10 @@ Rendus : `ezCORE_Coque_Alt.png` (+ `_dos`, `_face`, `_profil`, `_eclate`).
   seulement (clips de 0,2 et lèvre 0,55 cassants). Peinture ou soft-touch : non (remplit
   la gorge et les jeux).
 - **À valider sur une première impression** : serrage des clips (0,2) avec et sans
-  lissage vapeur ; régularité de la gorge d'ombre ; lisibilité du Chirp de 12 mm après
-  lissage (les languettes entre les dernières oscillations se referment un peu : sinon
-  14 mm) ; lumière des points Ø 1,2 ; bouton trouvable au doigt (0,2) et choix du
-  poussoir ; engagement de la fiche du dock dans la fenêtre (retrait 0,57).
+  lissage vapeur ; régularité de la gorge d'ombre ; lisibilité du Chirp de 12,4 mm après
+  lissage (les languettes entre les dernières oscillations se referment un peu) ;
+  lumière des points Ø 1,2 ; bouton trouvable au doigt (0,2) et choix du poussoir ;
+  engagement de la fiche du dock dans la fenêtre (retrait 0,57).
 - **Antenne LoRa** (non traitée) : la forme libère au-dessus du bord haut de la carte une
   bande sans métal d'environ 3 mm sur ~38 mm, près de l'IPEX du Wio : place possible pour
   une FPC 868 MHz collée sur la paroi haute. Éviter la colonne à droite de la batterie
@@ -353,126 +363,126 @@ Brochage = variante MeshCore **`Xiao_nrf52`** (`Xiao_nrf52_companion_radio_ble`)
 
 ## Dock
 
-Deux supports dans `hardware/dock/`, même fiche, même fermeture, même langage que la coque
-ezCORE (superellipses, aucune arête vive) : USB-C → fiche pogo magnétique mâle 4 points
-(`MagPogo_4P_P2.54mm_THT_Male`), face de la fiche **sur** la face du J5 (z 5,0, dans la
-fenêtre de la face avant, 0,57 de retrait). PA12 MJF noir.
+Deux supports dans `hardware/dock/`, même fiche, même jack, même langage que la coque
+ezCORE (superellipses en plan et en profil, aucune arête vive) : USB-C → fiche pogo
+magnétique mâle 4 points (`MagPogo_4P_P2.54mm_THT_Male`), nez de la fiche **sur** la face
+du J5 (z 5,0, 0,57 sous la face avant). PA12 MJF noir.
 
 ```bash
 cd hardware/dock && uv run --python 3.12 --with cadquery python gen_dock.py --check
 cd hardware/dock && uv run --python 3.12 --with cadquery --with matplotlib --with pyvista \
-    python gen_dock.py --render      # ezCORE_Dock.png, ezCORE_Nomade.png
+    python gen_dock.py --render      # rendus sombres + packshots studio
 ```
 
 Écrit `ezCORE_Dock_Socle` / `_Fond` et `ezCORE_Nomade_Corps` / `_Fond` (`.step`, `.stl`) dans le
 repère du tag posé (celui de `fab/MeshTag_PCB_noUSBC.step`) : ils se posent sur le tag dans
-Onshape sans déplacement. La fente et le galet reprennent les fonctions de contour et de
-profil de `enclosure_alt/gen_case_alt.py` (la fente est la peau du tag grossie des jeux et
-étirée vers le haut). `--check` croise, en position, chaque pièce avec la fiche, le jack, les
-deux coques et le bouton : aucune collision (appuis en contact comptés nuls) ; nez de la
-fiche à 0,005 de la face du J5 ; nomade sur la face avant plane ; chaque STEP relu = un solide.
+Onshape sans déplacement. Galet, fente et nomade utilisent `pebble` / `plan_wire` /
+`edge_profile` de `enclosure_alt/gen_case_alt.py` avec leur propre `Outline`. `--check` croise,
+en position, chaque pièce avec la fiche, le jack, les deux coques et le bouton : aucune
+collision (appuis en contact comptés nuls) ; nez de la fiche à 0,005 de la face du J5 ;
+nomade sur le plat de la face avant ; chaque STEP relu = un solide.
+Rendus : `ezCORE_Dock.png`, `ezCORE_Nomade.png` (sombres) ; packshots studio
+`ezCORE_Dock_Studio.png` (héros), `_Profil`, `_Vide`, `ezCORE_Nomade_Studio.png`, `_Fiche`, `_Port`.
 
 ### Dock de bureau : un galet fin et une fente
 
 Le tag se glisse **debout** dans la fente, posé sur sa tranche côté pogo, **incliné de 24°
 vers l'arrière** : face pogo sur la paroi arrière où affleure le nez de la fiche, **face de
-commande vers soi** (bouton, LED, signe visibles et accessibles), œillet en haut, libre.
-Pas de carte dans le dock.
+commande vers soi** (bouton, LED, signe visibles), œillet en haut, libre. Pas de carte dans
+le dock.
 
 | | |
 |---|---|
-| Hors tout | 53,6 × 43,8 × **12,7** mm (dessus plat, angles superellipse R 14, arêtes 2,5 × 2,0 / 1 × 1) |
+| Hors tout | 53,6 × 46,8 × **12,7** mm (dessus plat, angles superellipse R 14, arêtes 2,5 × 2,0 / 1 × 1) |
 | Avec le tag | haut du tag à ≈ 54 mm du bureau |
 | Fente | peau du tag + 0,3 sur les côtés, contact sur la face pogo et la tranche, 1,2 côté utilisateur ; bord arrondi R 0,5 |
+| Lèvre | bord avant de la fente abaissé sous le bouton : de s 5,5 à s 3,0 (2,3 mm plus bas) |
 | USB-C | à l'arrière, jack captif dans le bandeau ; seul un port 13,0 × 7,0 se voit (prise 1,5 en retrait), axe à 6,45 du bureau |
 | Signe | aucun sur les faces visibles (celui du tag fait face à l'utilisateur) ; 14 mm en creux sous le fond |
-| Volume PA12 | 8,48 + 2,38 cm³ |
+| Volume PA12 | 8,72 + 2,56 cm³ |
 
 - **Pourquoi 24°** : avec un dessus plat, la paroi arrière doit couvrir le logement de la
-  fiche (jusqu'à 10,5 mm de la tranche le long du tag) et le bord avant rester sous le
-  bouton (tête à partir de 7,45). L'écart de hauteur entre les deux bords de la fente vaut
-  (10,5 − 5,5) cos θ − (épaisseur + jeu 11,2) sin θ : nul à 24°. Le bord avant tombe à 5,5 mm,
-  2 mm sous le bouton. Bonus : 41 % du poids du tag appuie sur la fiche (en plus des
-  aimants), un appui sur le bouton pousse le tag contre la paroi, la face de commande regarde
-  vers les yeux.
+  fiche (jusqu'à 10,5 mm de la tranche le long du tag) et le bord avant rester bas. L'écart
+  de hauteur entre les deux bords de la fente vaut (10,5 − 5,5) cos θ − (épaisseur + jeu
+  11,2) sin θ : nul à 24°. Bonus : 41 % du poids du tag appuie sur la fiche (en plus des
+  aimants), un appui sur le bouton pousse le tag contre la paroi, la face de commande
+  regarde vers les yeux.
+- **Lèvre pour le pouce** : le pouce posé à plat sur la face (≈ 14 × 13), centré sur le
+  bouton (carré 6,2 × 6,2, s 6,55 à 12,75), descend jusqu'à s ≈ 3, là où la face de commande
+  quitte son plat (arête 3,0 × 2,5) : le bord descend à s 3,0 en x 0. Pleine profondeur sur
+  ±4,5 (bouton ±3,1), raccords en cos² sur 5 mm de chaque côté (14 mm à mi-profondeur = le
+  pouce, 19 en tout), tangents au bord ; le creux remonte au dessus plat sur 5,8 mm (plat
+  avant de 7 mm). Il reste 2 × 12 mm de bord pleine hauteur ; au centre le bord à s 3,0 reste
+  devant l'arrondi de la tranche, et le fond de fente, perpendiculaire au tag, le renvoie
+  contre la paroi : il ne glisse pas vers l'avant.
 - **Épaisseur 12,7** : celle de la collerette du jack (fond 1,2 + 0,1 + 10,3 + 0,1 + peau 1,0).
 - **Pose** : on descend le tag le long de la paroi ; sa tranche arrondie passe par-dessus le
   nez (0,57 de saillie, 1,2 de jeu côté utilisateur), puis les aimants le plaquent quand la
-  fenêtre arrive en face. Le centre de gravité du tag tombe 1,8 mm derrière la paroi, au
-  milieu de l'emprise : il ne bascule ni vers l'avant ni vers l'arrière.
-- **Variante à lèvre** (`gen_dock.py --levre` → `ezCORE_Dock_Levre_Socle` / `_Fond`,
-  `ezCORE_Dock_Levre.png`) : le bord avant de la fente plonge sous le bouton, de s 5,5 à
-  s 3,0 (2,3 mm plus bas), pleine profondeur sur la largeur de la pilule, raccords en cos²
-  (14 mm à mi-profondeur, 19 mm en tout), creux remontant au dessus plat sur 5,8 mm (plat
-  avant porté à 7 mm : 53,6 × 46,8 × 12,7). Le pouce à plat sur la face atteint la tête du
-  bouton ; il reste 2 × 12 mm de bord pleine hauteur, le tag reste tenu en bas.
+  fenêtre arrive en face. Son centre de gravité tombe 1,8 mm derrière la paroi, au milieu de
+  l'emprise.
 
 | z (mm, au-dessus du bureau) | |
 |---|---|
 | 12,7 | dessus du dock = haut de la paroi arrière (s 10,5) et bord avant (s 5,5) |
+| 10,4 | bord avant au droit du bouton (lèvre, s 3,0) |
 | 11,7 | plafond de la cavité (peau 1,0) |
 | 6,45 | axe du jack USB-C |
 | 3,9 | point bas du tag (fond de fente) |
 | 1,2 | dessus du fond = feuillure |
 | 0 | bureau (patins 0,4 en plus) |
 
-| Repère du tag (z) | Fiche |
+### Adaptateur nomade : un petit galet sur la face pogo
+
+Un seul volume (24,6 × 23,3 × 12,3 mm, angles superellipse R 4,5, arête extérieure 3,0,
+arête côté tag 0,6) qui se colle par les aimants sur le **plat de la face avant** du tag
+(x ±12,3, y −12,25 à 11,1 : loin de l'œillet, rien ne dépasse du plat). Une traction franche
+du câble le détache. Port USB-C affleurant au bout, comme sur le dock ; aucune collerette
+visible. Signe Chirp 10 mm en creux sur le couvercle : seul signe visible quand il est posé
+(la face avant du tag n'en porte pas). Volume PA12 1,86 + 0,50 cm³.
+
+- **Ce qui fixe le volume** : la collerette du jack Jinbeili (16,70 × 10,30) donne
+  l'épaisseur, captive à l'intérieur : peau côté tag 0,8 + 0,1 + 10,3 + 0,1 + couvercle 1,0 =
+  **12,3**. Jack dans l'axe y, en ligne derrière la fiche : largeur = poche de la fiche 20,2
+  + parois (23,0 mini, 24,6 pour un arrondi de 3,0) ; longueur = bord du plat (−12,25) …
+  queues + fils 3,0 + jack 14 + collerette 2 + peau du port 1,2. Couché le long de la fiche :
+  41 × 19 ; debout : 16 d'épaisseur.
+- **Montage** : jack glissé par le haut (couvercle ôté) dans sa fente, fiche enfoncée dans sa
+  poche jusqu'à l'épaulement (1,43), couvercle clipsé : 2 butées derrière la base de la
+  fiche, un doigt derrière la collerette du jack, posé sur 2 appuis latéraux ; 4 bourrelets
+  R 0,3 (0,2 de serrage), encoche pour une spatule côté fiche, goutte de CA au besoin.
+
+| z (mm, repère carte) | Nomade |
 |---|---|
-| 5,0 | nez = face du J5 (les pointes rentrent de 1,0) |
-| 5,57 | face avant du tag = paroi arrière de la fente |
-| 7,0 | épaulement devant la collerette (1,43 de matière) |
-| 9,0 / 9,1 | arrière de la base / butées du fond (0,1) |
-| 10,5 | bout des queues |
+| 17,87 | dessus (couvercle) |
+| 16,87 | dessous du couvercle |
+| 11,62 | axe du jack |
+| 6,37 | intérieur de la peau côté tag |
+| 5,57 | face avant du tag (appui) |
+| 5,0 | nez de la fiche = face du J5 |
+
+### Commun
 
 - **Fiche** : nez 18 × 4 guidé par un trou 18,3 × 4,3 ; collerette et base serrées dans une
   poche 20,2 × 4,0 (serrage nul sur la largeur). Les aimants la tirent vers le tag :
-  l'épaulement la retient. Le tag la pousse : 2 butées du fond derrière les bouts de la base
-  (0,1 de jeu, x 5,3 à 8,8, loin des queues), faces inclinées à 24° : le fond monte sans
-  accrocher, le jeu ne se ferme qu'en fin de course.
-- **Jack** : Jinbeili USB-20C-F-06F12L-4P **captif** : glissé par-dessous dans une fente
-  (0,2), la peau du port devant, une barre du socle et un doigt du fond derrière, un berceau
-  du fond sous l'arrière du corps. Les cliquets ne servent pas. Le surmoulage du câble doit
-  entrer dans le port 13,0 × 7,0 (≤ 12,6 × 6,6).
+  l'épaulement la retient. Le tag la pousse : 2 butées derrière les bouts de la base (0,1).
+- **Jack captif** : Jinbeili USB-20C-F-06F12L-4P glissé dans une fente (0,2), collerette
+  contre la peau du port, une barre du corps et un doigt du fond derrière, berceau sous
+  l'arrière du corps ; cliquets libres. Le surmoulage du câble doit entrer dans le port
+  13,0 × 7,0 (≤ 12,6 × 6,6).
 - **Sans résistances CC 5,1 kΩ : seul un câble USB-A → C donne du 5 V** (C → C ou chargeur
   USB-C : rien). Pas de correction possible sur ce jack 4 fils.
-- **Lest et patins** : 2 logements de lest de part et d'autre du jack (acier ≤ 9 × 11 × 7,
-  ≈ 5 g chacun, scotché double face), 4 patins silicone Ø 10 × 1 dans des logements
-  Ø 10,4 × 0,6. Un câble tiré à l'arrière (axe à 6,45) fait glisser le dock bien avant de le
-  basculer (bras de levier ≈ 20 mm jusqu'au bord arrière).
-- **Fermeture** : fond encastré dans une peau de 2,0, posé sur une feuillure de 0,6 ;
-  4 bourrelets R 0,3 dans des gorges R 0,35 (0,2 de serrage) ; encoche pour une spatule
-  dessous, à l'avant ; une goutte de cyanoacrylate si ça ne tient pas.
-
-### Adaptateur nomade
-
-Petit galet (29,5 × 22,3 × 10,5 mm collerette comprise, angles superellipse R 3, arêtes
-1,2 / 0,6) qui se colle par les aimants sur la **face avant** du tag (face pogo, sans bouton
-ni LED), entièrement sur sa partie plane (x −17,5 à 12,0, y −12,25 à 10,0), loin de l'œillet.
-USB-C encliqueté au bout (panneau 1,8, découpe 13,6 × 6,3 R 1,3), collerette au ras du plat.
-Même fiche, même retenue (épaulement 1,43 ; 2 butées du couvercle). Signe 11 mm en creux sur
-le couvercle, seul signe visible quand il est posé (la face avant du tag n'en porte pas).
-Une traction franche du câble le détache (voulu). Volume PA12 2,19 + 0,70 cm³.
-
-### Montage (les deux)
-
-1. Poser la fiche sur le J5 du tag (elle ne colle que dans un sens), marquer son bout côté
-   x − ; repérer au multimètre la queue en face de chaque broche du J5 (1 VBUS, 2 GND,
-   3 D+, 4 D− : à confirmer).
-2. Nomade : passer les fils du jack par la découpe depuis l'extérieur, l'enfoncer jusqu'au clic.
-3. Souder 4 fils (≈ 25 mm dock, 20 mm nomade, gaine thermo) entre le jack et les queues.
-4. Enfoncer la fiche par l'intérieur, collerette contre l'épaulement : le nez dépasse de 0,57.
-5. Dock : glisser le jack par-dessous dans sa fente, prise centrée dans le port ; lests scotchés.
-6. Ranger les fils, clipser le fond (butées derrière la fiche, doigt sur la collerette du
-   jack), coller les patins.
-7. Essai avec un câble A → C : tag posé → charge, série USB visible sur le PC.
-
-**À valider sur la première impression** : serrage de la fiche (sinon CA), clips du fond,
-jeux de la fente (0,3 = tolérance MJF) et passage sur le nez à la pose, passage du
-surmoulage dans le port, panneau de 1,8 du nomade (estimé : `J_PANEL`), force des aimants,
-pic de VBUS à la pose. Le STEP du jack ferme ses cliquets par une rampe qui traverse le
-panneau du nomade : `--check` ignore ce volume (≈ 1,7 mm³ par cliquet).
-
-Rendus : `dock/ezCORE_Dock.png`, `dock/ezCORE_Nomade.png`.
+- **Dock, lest et patins** : 2 logements de lest de part et d'autre du jack (acier ≤ 9 × 11 × 7,
+  ≈ 5 g chacun, scotché double face), 4 patins silicone Ø 10 × 1. Un câble tiré à l'arrière
+  fait glisser le dock bien avant de le basculer.
+- **Montage** : 1. poser la fiche sur le J5 du tag (elle ne colle que dans un sens), marquer son
+  bout côté x − ; repérer au multimètre la queue en face de chaque broche (1 VBUS, 2 GND,
+  3 D+, 4 D− : à confirmer). 2. Souder les 4 fils du jack sur les queues (gaine thermo).
+  3. Enfoncer la fiche par l'intérieur, collerette contre l'épaulement. 4. Glisser le jack
+  dans sa fente, prise centrée dans le port. 5. Dock : lests scotchés. 6. Clipser le fond /
+  couvercle, coller les patins. 7. Essai avec un câble A → C : charge, série USB visible.
+- **À valider sur la première impression** : serrage de la fiche (sinon CA), clips, jeux de
+  la fente (0,3 = tolérance MJF) et passage sur le nez à la pose, passage du surmoulage dans
+  les ports, place des fils dans le nomade (3 mm), force des aimants, pic de VBUS à la pose.
 
 ## Fabrication JLCPCB
 
@@ -570,8 +580,8 @@ hardware/
 ├── enclosure/   gen_case.py → MeshTag_Coque_Arriere / _Avant, MeshTag_Bouton[_court|_long] (.step, .stl)
 │                gen_figures.py → MeshTag_Coupes.png, MeshTag_Boitier.png, fab/MeshTag_cotes.*
 ├── enclosure_alt/  gen_case_alt.py → ezCORE_Coque_Arriere / _Avant, ezCORE_Bouton[_court|_long]
-│                   gen_figures_alt.py → ezCORE_Coque_Alt*.png
-└── dock/        gen_dock.py → ezCORE_Dock_Socle / _Fond (dock à fente), ezCORE_Nomade_Corps / _Fond
+│                   gen_figures_alt.py → ezCORE_Coque_Alt*.png (sombre), ezCORE_Coque_Studio*.png (studio)
+└── dock/        gen_dock.py → ezCORE_Dock_Socle / _Fond (fente + lèvre), ezCORE_Nomade_Corps / _Fond
 brand/           BRANDING.md (fait foi) · ezcore-brandbook.html · mark.py (géométrie du signe)
                  gen_brand.py → logo/ (mark, wordmark, lockup, favicon) · fonts/ Archivo (OFL)
                  exploration/logos-preview.html (10 pistes, la 10 retenue)

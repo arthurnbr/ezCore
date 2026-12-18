@@ -33,7 +33,7 @@ Two frames:
   is at negative y. TAG_PLACE (a cq.Location) maps the board frame into the dock frame:
   the tag stands on its edge y -16.25, +y up, tilted back TILT, front (+z) to the rear.
 The slab and the slot reuse gen_case_alt.py's own functions (plan_wire / edge_profile /
-pebble), evaluated with other extents through alt_frame(): the slot is the tag's own
+pebble) with their own ALT.Outline (and Z_BAND through alt_frame()): the slot is the tag's own
 outer surface, grown by the clearances and stretched upwards (its insertion path).
 
 Shared by both variants:
@@ -50,7 +50,9 @@ import contextlib
 import functools
 import math
 import os
+import shutil
 import sys
+import tempfile
 
 import cadquery as cq
 
@@ -114,17 +116,17 @@ D_USER = 1.2                                # user side: the tag rides 0.57 over
 D_STRETCH = 40.0                            # slot = tag envelope stretched up (insertion path)
 D_RIM = 0.5                                 # slot rim round (0.8 fails on the lofted slot walls)
 D_SIDE, D_FRONT_WALL = 5.0, 2.6             # slab margin beside the slot, wall in front of the slot floor
-LEVRE = "--levre" in sys.argv               # variant: thumb lip under the button (ezCORE_Dock_Levre_*)
-D_TOP_FLAT = 7.0 if LEVRE else 4.0          # flat top between the slot and the front edge round
-# Lip: the slot's front edge dips under the button so a thumb lying flat on the control
-# face reaches the cap. The pad (≈ 13 x 14) centred on the button (s 9.65) reaches s ≈ 3,
-# where the control face leaves its flat (back edge 3.0 x 2.5): the edge goes down to s 3.0
-# at x 0. Across x: full depth over the pill (±4.5), cos² blend over 5.0 on each side
-# (width 14 at half depth = 1.6 x the pill, 19 overall), tangent to the edge. Along y: the
-# dip rises back to the flat top with a cos² over the flat (hence 7.0 instead of 4.0).
-LEVRE_S = 3.0                               # edge height at x 0, along the tag from its pogo edge
-LEVRE_X = (4.5, 5.0)                        # full-depth half width, blend width
-LEVRE_EPS = 0.01                            # the dip surface crosses the top 0.01 above it: ~5° there, no tangent boolean
+D_TOP_FLAT = 7.0                            # flat top between the slot and the front edge round (lip slope)
+# Thumb lip: the slot's front edge dips under the button so a thumb lying flat on the
+# control face reaches the button head (6.2 x 6.2 square pebble, s 6.55 .. 12.75). The pad
+# (≈ 14 wide x 13 long) centred on the button (s 9.65) reaches s ≈ 3, where the control
+# face leaves its flat (back edge 3.0 x 2.5): the edge goes down to s 3.0 at x 0. Across x:
+# full depth over ±4.5 (button ±3.1 + 1.4), cos² blend over 5.0 on each side (14 at half
+# depth = the thumb pad, 19 overall), tangent to the edge. Along y: the dip rises back to
+# the flat top with a cos² over the 7.0 flat in front of the slot.
+LIP_S = 3.0                                 # edge height at x 0, along the tag from its pogo edge
+LIP_X = (4.5, 5.0)                          # full-depth half width, blend width
+LIP_EPS = 0.01                              # the dip surface crosses the top 0.01 above it: ~5° there, no tangent boolean
 D_WIRE = 3.5                                # plug tails -> jack body tip (4 wires folded)
 D_LID, FACE = 1.2, 1.0                      # bottom plate, top skin
 Z_D_LT = D_LID                              # lid top = ledge
@@ -139,19 +141,32 @@ SLUGS = (12.2, 22.0, 7.5)                   # ballast pockets beside the jack: |
 PADS = (5.2, 0.6, 8.0, 7.0)                 # silicone pads Ø 10 x 1: recess radius, depth, inset x / y
 D_BEADS_Y = (-15.0, 8.0)
 
-# ---- travel adapter: on the tag's flat front face (x >= -17.5, y >= -12.25) ----
-N_X0, N_X1, N_Y0, N_Y1 = -15.5, 12.0, -12.25, 10.0   # body plan (the flange adds 2.0 at x0)
-N_RC = 3.0
-N_TOP_EDGE, N_BASE_EDGE = (1.2, 1.2), (0.6, 0.6)     # outer / tag-side edge quarters
-N_WALL, N_SKIN, N_LID = 1.2, 1.8, 1.2
-N_JACK = (N_X0, -0.5, TAG_Z_FRONT + 0.2 + J_FLANGE[1] / 2)   # panel x, axis y, axis z 10.92
-Z_N_OUT = N_JACK[2] + J_FLANGE[1] / 2       # 16.07: outer face, flange flush
-Z_N_LT = Z_N_OUT - N_LID                    # lid inner face = ledge
-Z_N_CEIL = N_JACK[2] - J_BODY[1] / 2 - BAY_GAP    # 8.07: skin 2.5 under the jack
-N_PANEL_IN = N_X0 + J_PANEL
-N_MARK = (-3.0, -1.0, 11.0, 0.25)           # on the lid's outer face: x, y, width, depth
-N_BEADS = [(-8.0, N_Y0 + N_SKIN, 0, -1, 4.0), (6.0, N_Y0 + N_SKIN, 0, -1, 4.0),
-           (-2.0, N_Y1 - N_SKIN, 0, 1, 5.0)]
+# ---- travel adapter: one small pebble on the tag's flat front face (x +-17.5, y >= -12.25) ----
+# Envelope set by the Jinbeili jack: its flange (10.3) is the thickness, captured inside
+# like on the dock (port flush, no collar showing): tag-side skin 0.8 + 0.1 + 10.3 + 0.1
+# + lid 1.0 = 12.3. Jack along y, port at the +y end, in line behind the plug: width =
+# plug pocket 20.2 + walls (23.0); length = plug edge (-12.25) .. tails + wires 3.0 +
+# jack 14 + flange 2 + port skin 1.2. Lying the jack along x (in line with the plug's
+# length) gives 41 x 19; standing it on z, 16 thick: both larger. Width 24.6 instead of
+# the 23.0 minimum buys a 3.0 top round (a pebble, not a box) while the lid opening still
+# lets the 16.7 flange in.
+N_WIRE, N_PORT_SKIN = 3.0, 1.2
+N_BOT, N_LID = 0.8, 1.0                     # tag-side skin, top lid
+N_JZ = TAG_Z_FRONT + N_BOT + 0.1 + J_FLANGE[1] / 2      # jack axis z 11.62
+Z_N_LT = N_JZ + J_FLANGE[1] / 2 + 0.1       # lid inner face = ledge
+Z_N_OUT = Z_N_LT + N_LID                    # 17.87: outer face
+Z_N_CEIL = TAG_Z_FRONT + N_BOT              # cavity floor (tag-side skin)
+N_JY = TAG_POGO[1] + 0.35 + N_WIRE + J_BODY[2]          # flange back face y (jack tip 3.0 past the tails)
+N_X1 = 12.3
+N_Y0, N_Y1 = FRONT_FLAT[1], N_JY + J_FLANGE[2] + N_PORT_SKIN
+N_RC = 4.5                                  # plan corner: the lid opening must still clear the plug backstops
+N_POSTS = [(-8.3, -5.3), (5.3, 8.3)]        # backstops inside the lid opening (y >= -8.95)
+N_TOP_EDGE, N_BASE_EDGE = (3.0, 3.0), (0.6, 0.6)     # outer / tag-side edge quarters
+N_WALL, N_SKIN = 1.2, 3.2                   # cavity inset / lid opening inset (seam 0.2 inside the round)
+N_LEDGE = (3.8, 1.0, (-5.0, 1.0))           # lid pads: inset, height, y span (clear of the backstops and the jack)
+N_PORT = (13.0, 7.0)                        # port stadium for the cable overmold
+N_MARK = (0.0, 2.0, 10.0, 0.2)              # on the lid: x, y, width (brand minimum), depth
+N_BEADS = [(sx * (N_X1 - N_SKIN), y, sx, 0, 3.0) for sx in (-1, 1) for y in (-3.6, 2.4)]   # on the side flats
 
 
 # ------------------------------------------------------------------ helpers
@@ -201,7 +216,7 @@ def chirp(cx, cy, width, z0, z1, mirror=False):
 
 @contextlib.contextmanager
 def alt_frame(**kw):
-    """Evaluate gen_case_alt's superellipse functions with other extents."""
+    """Evaluate gen_case_alt's pebble() with another straight band (Z_BAND)."""
     old = {k: getattr(ALT, k) for k in kw}
     for k, v in kw.items():
         setattr(ALT, k, v)
@@ -262,23 +277,24 @@ def plug_cuts():
             .union(pill(x, y, *COLLAR_POCKET, P_SHOULDER, P_BASE + 1)))
 
 
-def plug_posts(z1):
-    """Backstops behind the plug base ends, from P_BASE + POST_GAP to z1."""
+def plug_posts(z1, y_min=-99.0, posts=POSTS):
+    """Backstops behind the plug base ends, from P_BASE + POST_GAP to z1, at y >= y_min."""
     x, y = TAG_POGO
     out = None
-    for x0, x1 in POSTS:
-        b = block(x + x0, y - POST_W / 2, x + x1, y + POST_W / 2, P_BASE + POST_GAP, z1)
+    for x0, x1 in posts:
+        b = block(x + x0, max(y - POST_W / 2, y_min), x + x1, y + POST_W / 2, P_BASE + POST_GAP, z1)
         out = b if out is None else out.union(b)
     return out
 
 
 # ------------------------------------------------------------------ jack (shared)
-def jack_location(x, y, z, out):
-    """Jack frame: flange back face at (x, y, z), opening towards `out` ("-x" or "-y"),
-    flange 10.30 along z (V() convention of the frame it is used in)."""
-    if out == "-x":
-        return cq.Location(cq.Plane(V(x, y, z), (0, -1, 0), (-1, 0, 0)))
-    return cq.Location(cq.Plane(V(x, y, z), (-1, 0, 0), (0, 1, 0)))
+def jack_location(x, y, z, out, lid_up=False):
+    """Jack frame: flange back face at (x, y, z), opening towards `out` (-y or +y, V()
+    convention of the frame it is used in), flange 16.70 along x, 10.30 along z; local +Y
+    points away from the lid: +z with the lid below, -z if lid_up."""
+    n = (0, 1, 0) if out == "-y" else (0, -1, 0)
+    xd = (-1, 0, 0) if (out == "-y") != lid_up else (1, 0, 0)
+    return cq.Location(cq.Plane(V(x, y, z), xd, n))
 
 
 def _box(x0, x1, y0, y1, z0, z1, loc):
@@ -294,52 +310,32 @@ def _rrect(length, width, r, z0, z1):
     return cq.Workplane("XY").workplane(offset=z0).rect(length, width).extrude(z1 - z0).edges("|Z").fillet(r)
 
 
-def jack_snap_cuts(loc):
-    """Adapter: panel cutout (snap-in) and clearance bay behind it."""
-    c = _rrect(J_CUT[0], J_CUT[1], J_CUT[2], -J_PANEL - 0.5, 0.5)
-    bay = _rrect(J_BODY[0] + 2 * BAY_GAP, J_BODY[1] + 2 * BAY_GAP, 1.0, -J_BODY[2] - BAY_GAP, -J_PANEL + 0.01)
-    lat = cq.Workplane("XY").box(2 * (J_LATCH[0] + 0.3), 2 * (J_LATCH[1] + 0.3), J_LATCH[2] - J_PANEL + 0.3,
-                                 centered=(True, True, False)).translate((0, 0, -J_LATCH[2] - 0.3))
-    return moved(c, loc), moved(bay.union(lat), loc)
-
-
-def latch_exclusion(loc):
-    """The jack STEP closes each latch with a ramp from its tip (1.8 behind the flange) back
-    to the body at 0.3: it runs through a 1.8 panel beside the 13.6 cutout. Real latches
-    have a square catch there; --check ignores that volume (≈ 1.7 mm3 per latch)."""
-    z = None
-    for s in (1, -1):
-        b = cq.Workplane("XY").box(1.4, 2 * J_LATCH[1] + 0.1, J_PANEL + 0.06, centered=(True, True, False)) \
-            .translate((s * (J_CUT[0] / 2 - 0.05 + 0.7), 0, -J_PANEL - 0.05))
-        z = b if z is None else z.union(b)
-    return z.val().moved(loc)
-
-
-def jack_captured(loc, z_lid, z_ceil, z_c):
-    """Dock: the jack slides in from below (lid off) and is captured, flange against the
-    skin of the port, behind it a top bar (body) and a finger (lid); the latches are free.
-    Local Y = Z - z_c. Returns (body adds, body cuts, lid adds, lid opening extension)."""
+def jack_captured(loc, yl, yc, port, port_skin, skin):
+    """The jack slides in from the lid side (lid off) and is captured, flange against the
+    skin of the port, behind it a bar (body) and a finger (lid); the latches are free.
+    yl / yc: local Y of the lid face / of the opposite skin; skin: lid opening inset (the
+    opening is extended over the flange, a tab of the lid fills it). Returns (body adds,
+    body cuts, lid adds, lid opening extension)."""
     fw, fh, ft = J_FLANGE
-    yl, yc = z_lid - z_c, z_ceil - z_c
     adds = _box(-10.5, 10.5, yl, yc + 0.01, -2.2, ft, loc)
     cuts = _box(-fw / 2 - 0.2, fw / 2 + 0.2, yl - 0.01, fh / 2 + 0.1, -0.1, ft, loc)                  # flange slot
     cuts = cuts.union(_box(-J_BODY[0] / 2 - BAY_GAP, J_BODY[0] / 2 + BAY_GAP, yl - 0.01,
                            J_BODY[1] / 2 + BAY_GAP, -J_BODY[2] - BAY_GAP, 0.0, loc))                  # body bay
     cuts = cuts.union(_box(-J_LATCH[0] - 0.4, J_LATCH[0] + 0.4, yl - 0.01, J_LATCH[1] + 0.3,
                            -J_LATCH[2] - 0.3, 0.0, loc))                                              # latches
-    pl, ph, pd = D_PORT
-    cuts = cuts.union(moved(_stadium(pl, ph, ft - 0.01, ft + pd + 1.0), loc))                         # port
-    ext = _box(-fw / 2 - 0.4, fw / 2 + 0.4, yl - 5.0, yl, ft - 0.6, ft + 0.1, loc)                    # lid opening
-    lid = _box(-fw / 2 - 0.3, fw / 2 + 0.3, yl - 5.0, yl, ft - 0.7, ft, loc)                          # lid tab
+    cuts = cuts.union(moved(_stadium(*port, ft - 0.01, ft + port_skin + 1.0), loc))                   # port
+    zo = ft + port_skin - skin                  # local Z of the lid opening edge
+    ext = _box(-fw / 2 - 0.4, fw / 2 + 0.4, yl - 5.0, yl, zo - GAP, ft + 0.1, loc)                    # lid opening
+    lid = _box(-fw / 2 - 0.3, fw / 2 + 0.3, yl - 5.0, yl, zo - GAP, ft, loc)                          # lid tab
     lid = lid.union(_box(-6.0, 6.0, yl - 0.01, -J_BODY[1] / 2 - 0.3, -2.1, -0.1, loc))              # finger
     lid = lid.union(_box(-4.0, 4.0, yl - 0.01, -J_BODY[1] / 2 - 0.1, -13.5, -10.0, loc))            # cradle
     return adds, cuts, lid, ext
 
 
-def cable(loc):
+def cable(loc, port_skin):
     """Render only: a USB-C cable plugged in (shell, overmold 12 x 6.2, cable Ø 3.5)."""
-    shell = _stadium(8.25, 2.4, -4.4, J_FLANGE[2] + D_PORT[2] + 0.2)
-    mold = _stadium(12.0, 6.2, J_FLANGE[2] + D_PORT[2] + 0.2, 22.0).edges(">Z").fillet(1.0)
+    shell = _stadium(8.25, 2.4, -4.4, J_FLANGE[2] + port_skin + 0.2)
+    mold = _stadium(12.0, 6.2, J_FLANGE[2] + port_skin + 0.2, 22.0).edges(">Z").fillet(1.0)
     wire = cq.Workplane("XY").workplane(offset=21.0).circle(1.75).extrude(55.0)
     return [moved(shell, loc), moved(mold.union(wire), loc)]
 
@@ -377,24 +373,23 @@ def slot(grow):
     zt, zb = TAG_Z_FRONT + g, TAG_Z_BACK - D_USER - g
     hf, vf = ALT.HF + D_GAP + g, ALT.VF + g
     hb, vb = ALT.HB + D_GAP + g, ALT.VB + D_USER + g          # band ends unchanged: zt - vf, zb + vb
-    with alt_frame(B=ALT.B + D_STRETCH / 2, YC=ALT.YC + D_STRETCH / 2):
-        s = ALT.pebble(dw, ALT.edge_profile(dw, hf, vf, hb, vb, zt, zb))
+    stretched = ALT.HULL._replace(b=ALT.HULL.b + D_STRETCH / 2, cy=ALT.HULL.cy + D_STRETCH / 2)
+    s = ALT.pebble(dw, ALT.edge_profile(dw, hf, vf, hb, vb, zt, zb), stretched)
     return s.translate(V(0, D_GAP))         # bottom edge back on y -16.25 (- grow)
 
 
-def _dock_frame(**extra):
-    return alt_frame(A=D_X, B=(D_Y_FRONT - D_Y_REAR) / 2, YC=(D_Y_FRONT + D_Y_REAR) / 2, RC=D_RC, **extra)
+def dock_shape():
+    return ALT.Outline(D_X, (D_Y_FRONT - D_Y_REAR) / 2, D_RC, 0.0, (D_Y_FRONT + D_Y_REAR) / 2)
 
 
 def dock_wire(d, z=0.0):
-    with _dock_frame():
-        return ALT.plan_wire(d, z)
+    return ALT.plan_wire(d, z, dock_shape())
 
 
 def dock_outer():
     (ht, vt), (hb, vb) = D_TOP_EDGE, D_BOT_EDGE
-    with _dock_frame(Z_BAND=(vb, H - vt)):
-        return ALT.pebble(0.0, ALT.edge_profile(0.0, ht, vt, hb, vb, H, 0.0))
+    with alt_frame(Z_BAND=(vb, H - vt)):
+        return ALT.pebble(0.0, ALT.edge_profile(0.0, ht, vt, hb, vb, H, 0.0), dock_shape())
 
 
 def _front():
@@ -416,8 +411,8 @@ def layout():
 
 def lip_cutter():
     """Dock frame: the solid above the lip surface Z = H + eps - (dz + eps) c(x) r(y)."""
-    a, b = LEVRE_X
-    y2, z2 = to_dock(LEVRE_S, _T_USER)          # lowered edge on the slot's user face (x 0)
+    a, b = LIP_X
+    y2, z2 = to_dock(LIP_S, _T_USER)          # lowered edge on the slot's user face (x 0)
     dz = H - z2
     y_end = D_Y_FRONT - D_TOP_EDGE[0] - 0.2     # back to the flat top before the front round
 
@@ -430,7 +425,7 @@ def lip_cutter():
 
     xs = [-(a + b + 1) + i * (2 * (a + b + 1)) / 60 for i in range(61)]
     ys = [Y_LIP - 3.0 + j * (y_end + 1.0 - Y_LIP + 3.0) / 40 for j in range(41)]
-    grid = [[V(x, y, H + LEVRE_EPS - (dz + LEVRE_EPS) * c(x) * r(y)) for x in xs] for y in ys]
+    grid = [[V(x, y, H + LIP_EPS - (dz + LIP_EPS) * c(x) * r(y)) for x in xs] for y in ys]
     f = cq.Face.makeSplineApprox(grid, tol=0.002)
     return W(cq.Solid.extrudeLinear(f, cq.Vector(0, 0, dz + 3.0)))
 
@@ -438,25 +433,17 @@ def lip_cutter():
 def dock():
     layout()
     place = lambda wp: moved(wp, TAG_PLACE)       # noqa: E731
-    body = dock_outer()
-    if LEVRE:
-        body = body.cut(lip_cutter())
     cutter = place(slot(0.0))
-    body = body.cut(cutter)
+    body = dock_outer().cut(lip_cutter()).cut(cutter)
 
-    def on_rim(e):
-        return all(abs(p.z - H) < 0.02 and abs(p.x) < ALT.A + D_GAP + 0.5 and -1.0 < -p.y < Y_LIP + 2.0
-                   for p in (e.positionAt(i / 4) for i in range(5)))
-
-    def on_lip_rim(e):        # slot rim, flat top and dip: edges lying on the slot surface near the top
+    def on_rim(e):        # slot rim, flat top and lip: edges lying on the slot surface near the top
         return all(H - 4.0 < p.z < H + 0.02 and abs(p.x) < ALT.A + D_GAP + 0.5 and -1.0 < -p.y < Y_LIP + 3.0
                    and cutter.val().distance(cq.Vertex.makeVertex(p.x, p.y, p.z)) < 1e-3
                    for p in (e.positionAt(i / 4) for i in range(5)))
-    body = W(body.val().fillet(D_RIM, [e for e in body.edges().vals() if (on_lip_rim if LEVRE else on_rim)(e)]))
+    body = W(body.val().fillet(D_RIM, [e for e in body.edges().vals() if on_rim(e)]))
 
     # cavity: under the top skin, behind / under the slot walls (1.2)
-    with _dock_frame():
-        cav = W(ALT.prism(D_WALL, Z_D_LT - 0.01, Z_D_CEIL).val())
+    cav = ALT.prism(D_WALL, Z_D_LT - 0.01, Z_D_CEIL, dock_shape())
     body = body.cut(cav.cut(place(slot(1.2))))
 
     # plug: boss on the rear wall, pockets through it
@@ -464,14 +451,13 @@ def dock():
 
     # USB-C jack, captured in the rear band, port centred on the rear face
     loc = jack_location(0.0, Y_JACK, D_JZ, "-y")
-    adds, cuts, lid_adds, ext = jack_captured(loc, Z_D_LT, Z_D_CEIL, D_JZ)
+    adds, cuts, lid_adds, ext = jack_captured(loc, Z_D_LT - D_JZ, Z_D_CEIL - D_JZ, D_PORT[:2], D_PORT[2], D_SKIN)
     body = body.union(adds).cut(cuts)
 
     # ballast pockets beside the jack: fences from the ceiling (steel slug, double-sided tape)
     x0, x1, h = SLUGS
     y0, y1 = D_Y_REAR + D_WALL + 0.3, Y_JACK + J_BODY[2] - 1.0
-    with _dock_frame():
-        inner = W(ALT.prism(D_WALL - 0.01, Z_D_LT + h, Z_D_CEIL + 0.01).val())
+    inner = ALT.prism(D_WALL - 0.01, Z_D_LT + h, Z_D_CEIL + 0.01, dock_shape())
     for sx in (-1, 1):
         a, b = sorted((sx * x0, sx * x1))
         ring = block(a - 1.0, y0 - 1.0, b + 1.0, y1 + 1.0, Z_D_LT + h, Z_D_CEIL + 0.01).cut(
@@ -504,35 +490,34 @@ def dock():
 
 
 # ------------------------------------------------------------------ travel adapter (board frame)
-def _nomade_frame(**extra):
-    return alt_frame(A=(N_X1 - N_X0) / 2, B=(N_Y1 - N_Y0) / 2, YC=(N_Y0 + N_Y1) / 2, RC=N_RC, **extra)
-
-
-N_XC = (N_X0 + N_X1) / 2
+N_SHAPE = ALT.Outline(N_X1, (N_Y1 - N_Y0) / 2, N_RC, 0.0, (N_Y0 + N_Y1) / 2)
 
 
 def nomade_wire(d, z=0.0):
-    with _nomade_frame():
-        return ALT.plan_wire(d, z).translate(cq.Vector(N_XC, 0, 0))
+    return ALT.plan_wire(d, z, N_SHAPE)
 
 
 def nomade():
     (ht, vt), (hb, vb) = N_TOP_EDGE, N_BASE_EDGE
-    with _nomade_frame(Z_BAND=(TAG_Z_FRONT + vb, Z_N_OUT - vt)):
-        body = ALT.pebble(0.0, ALT.edge_profile(0.0, ht, vt, hb, vb, Z_N_OUT, TAG_Z_FRONT)).translate((N_XC, 0, 0))
-        cav = W(ALT.prism(N_WALL, Z_N_CEIL, Z_N_LT + 0.01).val()).translate((N_XC, 0, 0))
-    outer = body
-    body = body.cut(cav.cut(block(-40, -40, N_PANEL_IN, 40, 0, 30)))
+    with alt_frame(Z_BAND=(TAG_Z_FRONT + vb, Z_N_OUT - vt)):
+        outer = ALT.pebble(0.0, ALT.edge_profile(0.0, ht, vt, hb, vb, Z_N_OUT, TAG_Z_FRONT), N_SHAPE)
+    body = outer.cut(ALT.prism(N_WALL, Z_N_CEIL, Z_N_LT, N_SHAPE))    # ends on the lid plane: no face
+                                                                        # coplanar with the jack cuts (OCC)
+    li, lh, (ly0, ly1) = N_LEDGE                # lid rests on two pads on the side walls
+    for sx in (-1, 1):
+        a, b = sorted((sx * (N_X1 - li), sx * (N_X1 - N_WALL + 0.3)))
+        body = body.union(block(a, ly0, b, ly1, Z_N_LT - lh, Z_N_LT).intersect(outer))
     body = body.union(plug_boss().intersect(outer)).cut(plug_cuts())
-    jx, jy, jz = N_JACK
-    loc = jack_location(jx, jy, jz, "-x")
-    cut, bay = jack_snap_cuts(loc)
-    body = body.cut(cut).cut(bay)
+
+    # USB-C jack in line behind the plug, captured, port flush on the +y end
+    loc = jack_location(0.0, N_JY, N_JZ, "+y", lid_up=True)
+    adds, cuts, lid_adds, ext = jack_captured(loc, -(Z_N_LT - N_JZ), -(Z_N_CEIL - N_JZ), N_PORT, N_PORT_SKIN, N_SKIN)
+    body = body.union(adds.intersect(outer)).cut(cuts).cut(ext)
 
     body, lid = closure(body, nomade_wire(N_SKIN), nomade_wire(N_SKIN + GAP), Z_N_OUT, Z_N_LT, N_BEADS, 0.3)
-    body = body.cut(block(N_X1 - N_SKIN - 0.3, -3.0, N_X1 + 1, 3.0, Z_N_OUT - 0.6, Z_N_OUT + 0.1))   # spudger notch
-    lid = lid.union(plug_posts(Z_N_LT + 0.01))
-    lid = lid.union(block(jx + 4.5, jy - 4.0, jx + 11.5, jy + 4.0, jz + J_BODY[1] / 2 + 0.1, Z_N_LT + 0.01))
+    body = body.cut(block(-3.0, N_Y0 - 1, 3.0, N_Y0 + N_SKIN + 0.3, Z_N_OUT - 0.6, Z_N_OUT + 0.1))   # spudger notch
+    lid = lid.union(plug_posts(Z_N_LT + 0.3, N_Y0 + N_SKIN + GAP, N_POSTS))     # within the lid opening
+    lid = lid.union(lid_adds.intersect(block(-40, -40, 40, 40, Z_N_CEIL, Z_N_OUT)))
     mx, my, mw, md = N_MARK
     lid = lid.cut(chirp(mx, my, mw, Z_N_OUT - md, Z_N_OUT + 1))
     return {"Nomade_Corps": body, "Nomade_Fond": lid}, loc
@@ -545,9 +530,6 @@ BOARD = MOVE * TAG_PLACE.inverse            # dock frame -> board STEP frame
 def build():
     """{variant: (parts in the board STEP frame, jack location in that frame)}"""
     d, dloc = dock()
-    if LEVRE:       # the lip variant only changes the dock
-        return {"Dock_Levre": ({PREFIX + k.replace("Dock_", "Dock_Levre_"): v.val().moved(BOARD) for k, v in d.items()},
-                               BOARD * dloc)}
     n, nloc = nomade()
     return {"Dock": ({PREFIX + k: v.val().moved(BOARD) for k, v in d.items()}, BOARD * dloc),
             "Nomade": ({PREFIX + k: v.val().moved(MOVE) for k, v in n.items()}, MOVE * nloc)}
@@ -578,7 +560,6 @@ def check(variant, parts, jloc):
     items["jack"] = import_solids(JACK_STEP, jloc)
     tag = {os.path.basename(p)[:-5]: import_solids(p) for p in TAG_FILES}
     items.update(tag)
-    excl = latch_exclusion(jloc)
     ok = True
     names = list(items)
     for i, a in enumerate(names):
@@ -587,21 +568,15 @@ def check(variant, parts, jloc):
                 continue
             la = items[a] if isinstance(items[a], list) else [items[a]]
             lb = items[b] if isinstance(items[b], list) else [items[b]]
-            vol = ign = 0.0
+            vol = 0.0
             for sa in la:
                 for sb in lb:
                     x = _overlap(sa, sb)
                     if x is None:
                         continue
-                    v = sum(p.Volume() for p in x.Solids() if min(_dims(p)) > 1e-3)   # faces in contact: 0
-                    if v > 1e-6 and "jack" in (a, b):
-                        r = x.cut(excl).Volume()
-                        ign += v - r
-                        v = r
-                    vol += v
-            if vol > 1e-4 or ign > 0:
-                note = f"  (latch ramp ignored: {ign:.2f} mm3)" if ign > 0 else ""
-                print(f"  {a} / {b} : {vol:.4f} mm3{note}")
+                    vol += sum(p.Volume() for p in x.Solids() if min(_dims(p)) > 1e-3)   # faces in contact: 0
+            if vol > 1e-4:
+                print(f"  {a} / {b} : {vol:.4f} mm3")
             ok &= vol < 1e-4
     btn = tag[PREFIX + "Bouton"][0]
     for n, p in parts.items():
@@ -614,17 +589,15 @@ def check(variant, parts, jloc):
     d = abs(nose_z - face_z)
     print(f"  plug nose z {nose_z:.3f} / J5 face z {face_z:.3f} : {d:.3f} mm")
     ok &= bool(j5) and d <= 0.05
-    if variant.startswith("Dock"):
-        if LEVRE:
-            print(f"  lip edge down to s {LEVRE_S:.2f} at x 0 (full depth |x| <= {LEVRE_X[0]:.1f}, "
-                  f"back to s {S_LIP:.2f} at |x| >= {sum(LEVRE_X):.1f})")
+    if variant == "Dock":
+        print(f"  thumb lip: edge down to s {LIP_S:.2f} at x 0 (full depth |x| <= {LIP_X[0]:.1f}, "
+              f"back to s {S_LIP:.2f} at |x| >= {sum(LIP_X):.1f})")
         print(f"  tilt {TILT:.0f} deg; rear wall to s {S_REAR:.2f}, lip at s {S_LIP:.2f} "
-              f"(button cap from s {ALT.V5.BTN[1] - ALT.V5.CAP[1] / 2 - TAG_Y_EDGE:.2f})")
+              f"(button head from s {ALT.BTN_SHAPE.cy - ALT.BTN_SHAPE.b - TAG_Y_EDGE:.2f}, |x| <= {ALT.BTN_SHAPE.a:.2f})")
     else:
-        fx, fy0, _ = FRONT_FLAT
+        fx, fy0, fy1 = FRONT_FLAT
         bb = parts[PREFIX + "Nomade_Corps"].BoundingBox()
-        fl = items["jack"][0].BoundingBox()
-        xmin, xmax, ymin = min(bb.xmin, fl.xmin) - OX, bb.xmax - OX, OY - bb.ymax
+        xmin, xmax, ymin = bb.xmin - OX, bb.xmax - OX, OY - bb.ymax
         tol = 0.02          # loft / bounding-box slack on the 0-gap edge at y -12.25
         inside = xmin >= -fx - tol and xmax <= fx + tol and ymin >= fy0 - tol
         print(f"  flat front x {-fx:.2f} .. {fx:.2f}, y >= {fy0:.2f} : adapter x {xmin:.2f} .. {xmax:.2f}, y >= {ymin:.2f}")
@@ -680,13 +653,13 @@ def render(built):
     z0 = (0, 0, 0)
     for variant, (parts, jloc) in built.items():
         # dock: shown in the dock frame (desk horizontal); adapter: in the board frame
-        view = TAG_PLACE * MOVE.inverse if variant.startswith("Dock") else cq.Location()
+        view = TAG_PLACE * MOVE.inverse if variant == "Dock" else cq.Location()
         names = list(parts)
         body, bottom = mesh(parts[names[0]].moved(view)), mesh(parts[names[1]].moved(view))
         tag = [mesh(s.moved(view)) for p in TAG_FILES for s in import_solids(p)]
         plug = [(mesh(s.moved(view)), plug_mats[i]) for i, s in enumerate(import_solids(PLUG_STEP, MOVE * plug_location()))]
         jack = [(mesh(s.moved(view)), jack_mats[i]) for i, s in enumerate(import_solids(JACK_STEP, jloc))]
-        wire = [(mesh(s.val().moved(view)), k) for s, k in zip(cable(jloc), ("nickel", "cable"))]
+        wire = [(mesh(s.val().moved(view)), k) for s, k in zip(cable(jloc, D_PORT[2] if variant == "Dock" else N_PORT_SKIN), ("nickel", "cable"))]
 
         def group(meshes, key, off):
             return [(m, key, off) for m in meshes]
@@ -695,33 +668,187 @@ def render(built):
             return [(m, k, off_plug) for m, k in plug] + [(m, k, off_jack) for m, k in jack]
 
         mated = group(tag, "tag", z0) + [(body, "dock", z0), (bottom, "dock", z0)] + hw(z0, z0)
-        if variant == "Dock_Levre":
-            # the plain dock (last plain run) in the same view, for comparison
-            plain = [mesh(s.moved(view)) for n in ("Dock_Socle", "Dock_Fond")
-                     for s in import_solids(os.path.join(HERE, f"{PREFIX}{n}.step"))]
-            lip = (0.0, -(Y_LIP + 1.0), H - 1.0)        # cq coords of the lip, centre
-            views = [shot(mated, (70, -120, 75), 1.05),
-                     shot(group(tag, "tag", z0) + group(plain, "dock", z0) + hw(z0, z0), (70, -120, 75), 1.05),
-                     shot(mated, (22, -52, 34), 1.0, focus=lip),
-                     shot([(body, "dock", z0)] + hw(z0, z0), (45, -90, 85), 1.3)]
-        elif variant == "Dock":
+        if variant == "Dock":
             expl = group(tag, "tag", (0, 10, 42)) + [(body, "dock", z0), (bottom, "dock", (0, 0, -26))] \
                 + hw((0, 0, 20), (0, 32, 0))
             views = [shot(mated, (70, -120, 75), 1.05),
-                     shot(mated + [(m, k, z0) for m, k in wire], (-75, 120, 55), 1.5),
+                     shot(mated, (40, -105, 70), 0.9, focus=(0.0, -(Y_LIP - 2.0), H + 4.0)),
                      shot([(body, "dock", z0)] + hw(z0, z0), (45, -90, 85), 1.3),
                      shot(expl, (-110, -100, 40), 1.1)]
         else:
-            expl = group(tag, "tag", z0) + [(body, "dock", (0, 0, 14)), (bottom, "dock", (0, 0, 34))] \
-                + hw((0, 0, 24), (-22, 0, 14))
+            expl = group(tag, "tag", z0) + [(body, "dock", (0, 0, 24)), (bottom, "dock", (0, 0, 50))] \
+                + hw((0, 0, 11), (0, 0, 38))
             views = [shot(mated, (45, -70, 95), 1.0),
                      shot(mated + [(m, k, z0) for m, k in wire], (-100, -40, 40), 1.2),
-                     shot([(body, "dock", z0)] + hw(z0, z0), (55, -60, -75), 1.0),
+                     shot([(body, "dock", z0)] + hw(z0, z0), (55, -60, -75), 0.6),
                      shot(expl, (-90, -95, 45), 1.2)]
         img = np.vstack([np.hstack(views[:2]), np.hstack(views[2:])])
         out = os.path.join(HERE, f"{PREFIX}{variant}.png")
         plt.imsave(out, img)
         print("wrote", out)
+
+
+# ------------------------------------------------------------------ studio packshots
+STUDIO_BG = "#F4F4F2"
+
+
+def studio(built):
+    """White studio packshots: seamless cyclorama, big soft top light + rim lights,
+    soft contact shadow, satin black PA12, gold contacts. ezCORE_Dock_Studio*.png,
+    ezCORE_Nomade_Studio*.png."""
+    import matplotlib
+    import numpy as np
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.path import Path
+    import pyvista as pv
+    pv.OFF_SCREEN = True
+    tmp = tempfile.mkdtemp(prefix="ezcore_env_")      # cube-map faces
+
+    def mesh(shape, tol=0.008):
+        verts, tris = shape.tessellate(tol, 0.08)
+        m = pv.PolyData(np.array([(p.x, p.y, p.z) for p in verts]), np.hstack([[3, *t] for t in tris]))
+        return m.compute_normals(split_vertices=True, feature_angle=35)
+
+    def envmap():
+        """Studio seen by the reflections (cube faces, +y up as OpenGL): dark surround, one
+        large softbox overhead, two tall strips behind left / right, a pale floor."""
+        n = 512
+        u = np.linspace(-1, 1, n)
+        uu, vv = np.meshgrid(u, u)
+        one = np.ones_like(uu)
+        faces = {"px": (one, -vv, -uu), "nx": (-one, -vv, uu), "py": (uu, one, vv),
+                 "ny": (uu, -one, -vv), "pz": (uu, -vv, one), "nz": (-uu, -vv, -one)}
+        paths = []
+        for k, (x, y, z) in faces.items():
+            r = np.sqrt(x * x + y * y + z * z)
+            x, y, z = x / r, y / r, z / r
+            az = np.arctan2(x, z)
+            val = 0.02 + 0.03 * np.clip(y, 0, 1)
+            val = val + 2.2 * np.exp(-((1 - y) / 0.22) ** 2)                                  # overhead softbox
+            val = val + sum(1.2 * np.exp(-((az - a) / 0.16) ** 2) for a in (2.5, -2.5)) \
+                * np.exp(-((y - 0.3) / 0.5) ** 2)                                             # rear strips
+            val = val + 0.22 * np.exp(-((az - 0.9) / 0.35) ** 2) * np.exp(-((y - 0.1) / 0.35) ** 2)  # front-right card
+            val = val + 0.08 * np.clip(-y, 0, 1) ** 0.6                                        # white floor
+            img = (np.clip(np.dstack([val] * 3), 0, 1) * 255).astype(np.uint8)
+            path = os.path.join(tmp, f"{k}.png")
+            plt.imsave(path, img)
+            paths.append(path)
+        cube = pv.cubemap_from_filenames(paths)
+        shutil.rmtree(tmp)
+        return cube
+
+    env = envmap()
+
+    def cyc(cam, R=260.0, d0=140.0, extent=1200.0):
+        """Seamless sweep facing the camera: white floor bending up into a STUDIO_BG wall."""
+        a = math.atan2(cam[1], cam[0])
+        fwd, lat = -np.array([math.cos(a), math.sin(a)]), np.array([-math.sin(a), math.cos(a)])
+        t = np.linspace(0, np.pi / 2, 80)[1:]
+        us = np.concatenate([np.linspace(-extent, d0, 200), d0 + R * np.sin(t), np.full(40, d0 + R)])
+        zs = np.concatenate([np.zeros(200), R * (1 - np.cos(t)), np.linspace(R, R + extent, 40)])
+        vs = np.linspace(-extent, extent, 200)
+        uu, vv = np.meshgrid(us, vs, indexing="ij")
+        zz = np.repeat(zs[:, None], len(vs), axis=1)
+        g = pv.StructuredGrid(uu * fwd[0] + vv * lat[0], uu * fwd[1] + vv * lat[1], zz)
+        h = np.clip(g.points[:, 2] / (1.6 * R), 0, 1)
+        h = h * h * (3 - 2 * h)                     # smoothstep: no visible band where the wall starts
+        bg = np.array(matplotlib.colors.to_rgb(STUDIO_BG))
+        g["rgb"] = (np.clip(np.outer(1 - h, np.ones(3)) + np.outer(h, bg), 0, 1) * 255).astype(np.uint8)
+        return g
+
+    def floor(feet, margin=70.0, step=0.4):
+        """Fine floor patch (0.01 above the sweep) carrying the soft contact shadows of the
+        outlines `feet`: a tight dark line where the object touches, a faint penumbra."""
+        allp = np.vstack(feet)
+        (x0, y0), (x1, y1) = allp.min(axis=0) - margin, allp.max(axis=0) + margin
+        xs, ys = np.arange(x0, x1, step), np.arange(y0, y1, step)
+        xx, yy = np.meshgrid(xs, ys, indexing="ij")
+        g = pv.StructuredGrid(xx, yy, np.full_like(xx, 0.01))
+        pts = g.points[:, :2]
+        shade = np.zeros(len(pts))
+        for poly in feet:
+            inside = Path(poly).contains_points(pts)
+            dist = np.full(len(pts), np.inf)
+            for (ax, ay), (bx, by) in zip(poly, np.roll(poly, -1, axis=0)):
+                sx, sy = bx - ax, by - ay
+                k = np.clip(((pts[:, 0] - ax) * sx + (pts[:, 1] - ay) * sy) / (sx * sx + sy * sy + 1e-12), 0, 1)
+                dist = np.minimum(dist, np.hypot(pts[:, 0] - ax - k * sx, pts[:, 1] - ay - k * sy))
+            dist[inside] = 0
+            shade = np.maximum(shade, 0.55 * np.exp(-dist / 0.8) + 0.16 * np.exp(-dist / 7.0))
+        edge = np.minimum.reduce([pts[:, 0] - x0, x1 - pts[:, 0], pts[:, 1] - y0, y1 - pts[:, 1]])
+        shade *= np.clip(edge / 20.0, 0, 1)         # fades out before the patch border
+        g["rgb"] = (np.clip(np.outer(1 - shade, np.ones(3)), 0, 1) * 255).astype(np.uint8)
+        return g
+
+    def shot(objs, feet, cam, focus, out, size, angle=20.0, zoom=1.0):
+        ss = 2                                      # supersampling
+        pl = pv.Plotter(off_screen=True, window_size=(size[0] * ss, size[1] * ss), lighting="none")
+        pl.set_background("white")
+        pl.add_mesh(cyc(cam), scalars="rgb", rgb=True, lighting=False, show_scalar_bar=False)
+        pl.add_mesh(floor(feet), scalars="rgb", rgb=True, lighting=False, show_scalar_bar=False)
+        for m, col, rough, metal in objs:
+            pl.add_mesh(m, color=col, pbr=True, roughness=rough, metallic=metal, smooth_shading=True)
+        pl.set_environment_texture(env, show_background=False)
+        pl.renderer.SetEnvironmentUp(0, 0, 1)
+        pl.renderer.SetEnvironmentRight(1, 0, 0)
+        for pos, inten in (((0.1, -0.3, 1.0), 0.45), ((-0.8, 1.0, 0.45), 0.8), ((0.9, 0.9, 0.35), 0.6),
+                           ((0.6, -1.0, 0.3), 0.06)):
+            pl.add_light(pv.Light(position=pos, focal_point=(0, 0, 0), intensity=inten, positional=False))
+        f = np.array(focus)
+        pl.camera_position = [f + np.array(cam), f, (0, 0, 1)]
+        pl.camera.view_angle = angle
+        pl.camera.zoom(zoom)
+        pl.reset_camera_clipping_range()
+        img = pl.screenshot(return_img=True).astype(float)
+        pl.close()
+        img = img.reshape(size[1], ss, size[0], ss, 3).mean(axis=(1, 3))
+        plt.imsave(os.path.join(HERE, out), img.astype(np.uint8))
+        print("wrote", os.path.join(HERE, out))
+
+    plug_m = [("#0b0b0c", 0.45, 0.0), ("#c8c8c8", 0.2, 1.0), ("#c8c8c8", 0.2, 1.0)] + [(OR, 0.18, 1.0)] * 4
+    jack_m = [("#0b0b0c", 0.45, 0.0), ("#bfbfbf", 0.25, 1.0), ("#0b0b0c", 0.5, 0.0), (OR, 0.2, 1.0), (OR, 0.2, 1.0)]
+    PA12 = ("#0a0a0b", 0.42, 0.0)                   # satin black, the dock (Carbone)
+    SHELL = ("#09090a", 0.38, 0.0)                  # the tag
+
+    def scene(loc, parts, jloc, with_tag=True, with_plug=True, with_jack=True):
+        objs = [(mesh(p.moved(loc)), *PA12) for p in parts]
+        if with_tag:
+            objs += [(mesh(s.moved(loc)), *SHELL) for f in TAG_FILES for s in import_solids(f)]
+        if with_plug:
+            objs += [(mesh(s), *plug_m[i]) for i, s in enumerate(import_solids(PLUG_STEP, loc * MOVE * plug_location()))]
+        if with_jack:
+            objs += [(mesh(s), *jack_m[i]) for i, s in enumerate(import_solids(JACK_STEP, loc * jloc))]
+        return objs
+
+    def outline_pts(w, loc):
+        w = w.moved(loc)
+        return np.array([(p.x, p.y) for p in (w.positionAt(t) for t in np.linspace(0, 1, 240))])
+
+    # ---- dock: dock frame, desk z 0 ----
+    parts, jloc = built["Dock"]
+    loc = TAG_PLACE * MOVE.inverse
+    feet = [outline_pts(dock_wire(0.0), cq.Location())]
+    objs = scene(loc, list(parts.values()), jloc)
+    shot(objs, feet, (95, -165, 85), (0, 6, 21), f"{PREFIX}Dock_Studio.png", (2400, 1600), angle=21, zoom=0.82)
+    shot(objs, feet, (-210, 0, 18), (0, 2, 22), f"{PREFIX}Dock_Studio_Profil.png", (1800, 1200), angle=21)
+    empty = scene(loc, list(parts.values()), jloc, with_tag=False)
+    shot(empty, feet, (70, -130, 120), (0, 2, 5), f"{PREFIX}Dock_Studio_Vide.png", (1800, 1200), angle=22)
+
+    # ---- adapter: on the tag lying on its control face; alone, plug side and port side ----
+    parts, jloc = built["Nomade"]
+    tag_floor = TAG_Z_BACK - ALT.CAP_PROUD
+    on_tag = cq.Location(cq.Vector(0, 0, -tag_floor)) * MOVE.inverse
+    tag_feet = [outline_pts(ALT.plan_wire(0.0, 0.0), cq.Location())]
+    shot(scene(on_tag, list(parts.values()), jloc), tag_feet, (120, -150, 135), (0, -6, 8),
+         f"{PREFIX}Nomade_Studio.png", (1800, 1200), angle=22, zoom=1.2)
+    flip = cq.Location(cq.Vector(0, 0, Z_N_OUT)) * cq.Location(cq.Vector(), cq.Vector(0, 1, 0), 180) * MOVE.inverse
+    n_feet = [outline_pts(nomade_wire(0.0), cq.Location(cq.Vector(), cq.Vector(0, 1, 0), 180))]
+    shot(scene(flip, list(parts.values()), jloc, with_tag=False), n_feet, (70, -110, 95), (0, 0, 5),
+         f"{PREFIX}Nomade_Studio_Fiche.png", (1800, 1200), angle=18)
+    up = cq.Location(cq.Vector(0, 0, -TAG_Z_POGO)) * MOVE.inverse
+    shot(scene(up, list(parts.values()), jloc, with_tag=False), [outline_pts(nomade_wire(0.0), cq.Location())],
+         (-60, -120, 70), (0, -2, 7), f"{PREFIX}Nomade_Studio_Port.png", (1800, 1200), angle=18)
 
 
 def main():
@@ -746,6 +873,7 @@ def main():
         print("fit OK" if ok else "fit FAILED")
     if "--render" in sys.argv:
         render(built)
+        studio(built)
     sys.exit(0 if ok else 1)
 
 
