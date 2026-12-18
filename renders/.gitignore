@@ -1,0 +1,7 @@
+# Maillages intermédiaires exportés depuis les STEP (régénérables)
+meshes/
+# Rendus lourds, séquences PNG/EXR et .blend générés
+out/
+*.blend
+*.blend1
+__pycache__/
