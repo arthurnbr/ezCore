@@ -13,8 +13,10 @@
     "windows": [
       {
         "title": "ezCORE",
-        "width": 480,
-        "height": 720,
+        "width": 1060,
+        "height": 700,
+        "minWidth": 820,
+        "minHeight": 560,
         "resizable": true,
         "backgroundColor": "#0A0A0B"
       }

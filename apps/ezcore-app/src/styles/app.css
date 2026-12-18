@@ -1,0 +1,134 @@
+@import "tailwindcss";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/500.css";
+@import "./tokens.css";
+
+@theme {
+  --color-carbone: #0a0a0b;
+  --color-graphite: #151517;
+  --color-ardoise: #2b2b2e;
+  --color-cendre: #8e8d89;
+  --color-givre: #ececea;
+  --color-pogo: #c9a54c;
+  --color-led-red: #d94c4c;
+  --color-led-green: #4fb87a;
+
+  --font-sans: "Archivo", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    overflow: hidden;
+    background-color: var(--ez-carbone);
+    color: var(--ez-givre);
+    font-family: var(--ez-font-sans);
+    font-variation-settings: "wdth" 100;
+    font-feature-settings: "cv01" on;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  * {
+    border-color: var(--ez-ardoise);
+  }
+
+  *:focus-visible {
+    outline: 1px solid var(--ez-givre);
+    outline-offset: 2px;
+  }
+}
+
+/* Typographie ezCORE — brand/BRANDING.md §3 & §5 */
+.ez-heading {
+  font-family: var(--ez-font-sans);
+  font-weight: 800;
+  font-stretch: 125%;
+  font-variation-settings: "wdth" 125;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.ez-subheading {
+  font-family: var(--ez-font-sans);
+  font-weight: 700;
+  font-stretch: 125%;
+  font-variation-settings: "wdth" 125;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.ez-wordmark-ez {
+  font-family: var(--ez-font-sans);
+  font-weight: 300;
+  font-stretch: 100%;
+  font-variation-settings: "wdth" 100;
+}
+
+.ez-wordmark-core {
+  font-family: var(--ez-font-sans);
+  font-weight: 800;
+  font-stretch: 125%;
+  font-variation-settings: "wdth" 125;
+  letter-spacing: 0.04em;
+}
+
+/* Chirp loading loop — 1600ms linéaire, translateX uniquement (brand/BRANDING.md §7) */
+@keyframes ez-chirp-scroll {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-33.333333%);
+  }
+}
+
+.ez-chirp-loop {
+  animation: ez-chirp-scroll var(--ez-duration-chirp-loop) linear infinite;
+  will-change: transform;
+}
+
+/* LED hardware preview respiration (fonctionnelle uniquement, D1/D2) */
+@keyframes ez-led-breathe {
+  0%,
+  100% {
+    opacity: 0.2;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.ez-led-breathe {
+  animation: ez-led-breathe 1600ms ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ez-chirp-loop,
+  .ez-led-breathe {
+    animation: none;
+  }
+}
+
+/* Scrollbar discrète Carbone / Ardoise */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--ez-ardoise);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #3d3d42;
+}
