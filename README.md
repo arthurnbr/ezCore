@@ -1,4 +1,4 @@
-# ezCore — porte-clés compagnon MeshCore (V5, plat)
+# ezCORE — porte-clés compagnon MeshCore (V5, plat)
 
 Compagnon MeshCore autour du **Seeed XIAO nRF52840** + module LoRa **Wio-SX1262**
 (EU868), batterie LiPo **702030 400 mAh** **à côté** de la carte : carte **36 × 24 mm**,
@@ -21,7 +21,11 @@ Enveloppe électronique + batterie **36 × 45 × 8,36 mm** (USB-C du XIAO dessou
 > **Point ouvert : l'antenne LoRa.** Le Wio la prend sur son IPEX (hors carte) ; la
 > boîte actuelle n'a aucun volume sans métal pour une FPC 868 MHz ni pour son câble.
 > La carte n'en dépend pas (IPEX), la boîte devra changer (baie antenne ou antenne
-> ressort) avant d'être imprimée en série.
+> ressort) avant d'être imprimée en série. La [coque alternative](#coque-alternative-ezcore-hardwareenclosure_alt)
+> libère une bande sans métal de ≈ 3 × 38 mm au-dessus du bord haut de la carte, près de l'IPEX.
+
+> **Identité** : `brand/BRANDING.md` fait foi (nom, signe Chirp, couleurs, typo, règles sur
+> l'objet) ; planche `brand/ezcore-brandbook.html`, logos `brand/logo/`.
 
 ## Disposition
 
@@ -191,6 +195,71 @@ Modèles pour Onshape (`tools/export_step.py`) : `hardware/fab/MeshTag_PCB_noUSB
 (carte + composants + batterie, sans l'USB-C du XIAO) et `hardware/fab/MeshTag_PCB.step`
 (complet). Repère KiCad : carte entre z = 0 (dos) et z = 1,0 (face avant).
 
+### Coque alternative ezCORE (`hardware/enclosure_alt/`)
+
+```bash
+cd hardware/enclosure_alt && uv run --python 3.12 --with cadquery python gen_case_alt.py --check
+uv run --python 3.12 --with cadquery --with matplotlib --with pyvista python gen_figures_alt.py
+```
+
+Même intérieur que la V5 (importé de `gen_case.py` : plans z, parois 1,2 / faces 1,0,
+lèvre et bourrelets, pions H1/H2, appuis, cales, poche batterie, fenêtre pogo, LED, bouton
+et ses trois poussoirs), dans une forme extérieure à l'identité ezCORE : un galet sombre,
+continu, sans rien de superflu. Écrit `ezCORE_Coque_Arriere`, `ezCORE_Coque_Avant`,
+`ezCORE_Bouton` (+ `_court`, `_long`) (`.step`, `.stl`) dans le repère du STEP de la carte ;
+chaque STEP est relu et doit redonner un solide fermé. `--check` : collisions avec
+`fab/MeshTag_PCB_noUSBC.step` et entre pièces (aucune), jeux mini carte / batterie.
+Rendus : `ezCORE_Coque_Alt.png` (+ `_face`, `_dos`, `_profil`, `_eclate`).
+
+| | V5 | ezCORE |
+|---|---|---|
+| Enveloppe | 40,0 × 49,0 × 9,96 | **43,0 × 52,5 × 9,96** (10,16 bouton compris) |
+| Boîte | x −20…20, y −14…35 | x −21,5…21,5, y −16,25…36,25 (centre = bouton) |
+| Angles (plan) | R 3,8 | superellipse n 4, R 10 (courbure nulle aux flancs) |
+| Arêtes | congés 1,5 | superellipse n 3 : avant 4,0 × 3,0, arrière 3,0 × 2,5 |
+| Joint | arête vive | gorge d'ombre 0,4 × 0,3 sur le bandeau |
+| Porte-clés | Ø 5 percé à (16,2 ; 31,2) | œillet Ø 4,6 à (16,59 ; 31,34), bords R 0,6 |
+| LED | trous Ø 1,8 | points Ø 1,2 affleurants |
+| Bouton | dépasse de 0,3 | dépasse de 0,2 |
+| Volume coques | 3,02 + 2,55 cm³ | 3,54 + 2,82 cm³ |
+
+- **Forme** : angles en quart de superellipse (|u|⁴ + |v|⁴ = 1, R 10), profil de même
+  famille (n 3) raccordé à un bandeau droit z −1,89 … +2,57 : aucune ligne de tangence
+  visible. Faces planes 35,0 × 44,5 (avant) et 37,0 × 46,5 (arrière, 1,35 de marge au-dessus
+  de la fenêtre pogo). La cavité suit la même forme 1,2 / 1,0 à l'intérieur (quarts
+  concentriques) : paroi ≥ 1,0 dans les galbes, 1,43 aux angles. Elle grandit (1,8 de jeu
+  carte–paroi au lieu de 0,8, ≈ 3 mm au-dessus du bord haut) : les butées de la batterie
+  sont prolongées jusqu'à la paroi. On grandit de 3,0 × 3,5 parce que l'angle bas gauche
+  de la batterie limite l'arrondi.
+- **Joint** : plan z = 1,0 inchangé, lèvre 0,55 × 1,2, peau 0,55, bourrelets à y −1 et 22.
+  Sous le plan de joint, une **gorge d'ombre** 0,4 × 0,3 (z 0,6 … 1,0) fait le tour sur la
+  coque arrière : le décalage MJF entre les deux coques disparaît dedans. Encoche
+  d'ouverture 6 × 0,7 dans la peau du couvercle, bouts en quart de rond R 0,7, ouverte
+  dans la gorge (bas, centre).
+- **Face avant** : seul le Chirp (`brand/mark.py`), 14,0 × 7,7 mm, trait 1,44, embouti
+  de 0,3, centré en x à y = 8,0 (2 mm au-dessus du milieu : centre optique).
+- **Dos** : fenêtre pogo 18,8 × 4,8 à (0 ; −9,5), deux points lumineux Ø 1,2 traversant
+  la face (alésage Ø 1,8 dans les tubes Ø 2,8, le tout rempli d'époxy transparente
+  affleurante) à (∓2,5 ; 0,5), bouton pilule 9,0 × 4,4 à (0 ; 10), qui dépasse de 0,2
+  (bord R 0,3) : un seul axe, rien d'autre.
+- **Porte-clés** : œillet Ø 4,6 sur la diagonale de l'angle bas droit, l'angle se lit
+  comme un anneau de largeur presque constante (2,4 à la pointe, 2,6 vers les flancs),
+  bords arrondis R 0,6 sur les deux faces ; fût Ø 6,6 dans la cavité, à 0,9 de la batterie.
+- **Finition** : coques en **PA12 MJF teinté noir + lissage vapeur** (noir profond satiné,
+  surface fermée, clips conservés ; offre JLC3DP à vérifier) ; bouton dans le même noir
+  **sans lissage** (mat microbillé) : contraste au toucher, l'or du pogo reste le seul éclat.
+  Teinté noir seul (microbillé) : moins cher, plus gris, marque les doigts. Résine SLA
+  noire : maquette seulement (clips de 0,2 et lèvre 0,55 cassants). Peinture ou
+  soft-touch : non (remplit la gorge et les jeux).
+- **À valider sur une première impression** : serrage des clips (0,2) avec et sans
+  lissage vapeur ; régularité de la gorge d'ombre ; lisibilité du Chirp après lissage
+  (les languettes entre les dernières oscillations se referment un peu : sinon 16 mm) ;
+  lumière des points Ø 1,2 ; bouton trouvable au doigt (0,2) et choix du poussoir.
+- **Antenne LoRa** (non traitée) : la forme libère au-dessus du bord haut de la carte une
+  bande sans métal d'environ 3 mm sur ~38 mm, près de l'IPEX du Wio : place possible pour
+  une FPC 868 MHz collée sur la paroi haute. Éviter la colonne à droite de la batterie
+  (antenne BLE).
+
 ## Marche / arrêt (firmware MeshCore officiel)
 
 Le firmware `Xiao_nrf52_companion_radio_ble` le gère déjà
@@ -262,6 +331,104 @@ Brochage = variante MeshCore **`Xiao_nrf52`** (`Xiao_nrf52_companion_radio_ble`)
   la bande PCM) : rouge sur la pastille **carrée marquée +**, noir sur « − ». Une pile
   inversée détruit le XIAO. Charge BQ25101 100 mA (0,25C).
 
+## Dock
+
+Deux supports dans `hardware/dock/`, même fiche, même fermeture, même langage que la coque
+ezCORE (superellipses, aucune arête vive) : USB-C → fiche pogo magnétique mâle 4 points
+(`MagPogo_4P_P2.54mm_THT_Male`), face de la fiche **sur** la face du J5 (z −4,09). PA12 MJF
+noir, signe Chirp en creux à un seul endroit par objet.
+
+```bash
+cd hardware/dock && uv run --python 3.12 --with cadquery python gen_dock.py --check
+cd hardware/dock && uv run --python 3.12 --with cadquery --with matplotlib --with pyvista \
+    python gen_dock.py --render      # ezCORE_Dock.png, ezCORE_Nomade.png
+```
+
+Écrit `ezCORE_Dock_Socle` / `_Fond` et `ezCORE_Nomade_Corps` / `_Fond` (`.step`, `.stl`),
+ajustés à la coque `enclosure_alt/` (`--tag v5` : coque V5, fichiers `MeshTag_*`), dans le
+repère du tag posé (celui de `fab/MeshTag_PCB_noUSBC.step`) : ils se posent sur le tag dans
+Onshape sans déplacement. Le contour et le profil viennent des fonctions de
+`gen_case_alt.py` (le nid est la peau du tag grossie de 0,3). `--check` croise, en
+position, chaque pièce avec la fiche, le jack USB-C, les deux coques et le bouton : aucune
+collision ; jeu au bouton 0,50 (dock) / 1,16 (nomade) ; nez de la fiche à 0,005 de la face
+du J5 ; nomade dans le dos plan ; chaque STEP relu = un seul solide.
+
+| | Dock de bureau | Adaptateur nomade |
+|---|---|---|
+| Esprit | galet plat, façon ancien chargeur Canon | bloc minimal collé au dos |
+| Hors tout | 53,0 × 73,6 × 12,7 mm (13,1 sur ses patins) | 30,1 × 22,1 × 10,5 mm (collerette comprise) |
+| Avec le tag | dessus du tag à 21,6 mm du bureau | tag + adaptateur 20,5 mm |
+| Pose | tag dos en bas dans un nid de 1,5 (jeu 0,3) : il dépasse de 8,5, on le prend par les flancs | tenu par les aimants sur la fenêtre pogo, dans le dos plan 37,0 × 46,5 (x ≥ −18,5, y ≥ −13,0) |
+| USB-C | à l'arrière, jack captif dans le bandeau ; seul un port 13,0 × 7,0 se voit (prise 1,5 en retrait) | au bout gauche, encliqueté, collerette au ras du dos plan |
+| Signe | 14 mm, en creux 0,25, centré sur le bandeau arrière | 11 mm, en creux 0,25, sous le couvercle (lu de dos) |
+| Volume PA12 | 14,29 + 4,05 cm³ | 1,90 + 0,72 cm³ |
+
+| z (mm, repère carte) | Dock | Nomade |
+|---|---|---|
+| −2,89 | dessus du dock (bord du nid arrondi R 0,5) | — |
+| −4,09 | nez de la fiche = face du J5 (les pointes rentrent de 1,0) | idem |
+| −4,39 | fond du nid = dos du tag | face d'appui sur le dos du tag |
+| −5,09 | creux sous le bouton (tête à −4,59 : 0,5 de jeu) | — (bouton hors contour) |
+| −5,8 / −6,89 | dessous du plancher | dessous de la peau |
+| −6,09 | épaulement au-dessus de la collerette de la fiche | idem |
+| −8,09 / −8,19 | base de la fiche / haut des 2 appuis du fond | idem |
+| −9,14 / −9,74 | axe du jack USB-C | idem |
+| −14,39 / −13,69 | feuillure du fond | idem |
+| −15,59 / −14,89 | dessous (patins −15,99) | dessous |
+
+- **Forme du dock** : plan en superellipse (n 4, R 15), arêtes en quarts de superellipse
+  (2,5 × 2,0 en haut, 1 × 1 en bas). Épaisseur dictée par la collerette du jack (10,3) :
+  fond 1,2 + 0,1 + 10,3 + 0,1 + peau 1,0 = **12,7**. Rien d'autre ne se voit de dehors que le
+  nid, le signe et le port.
+- **Fiche** : nez 18 × 4 guidé par un trou 18,3 × 4,3 ; collerette et base serrées dans une
+  poche 20,2 × 4,0 (serrage nul sur la largeur). Les aimants la tirent vers le tag :
+  l'épaulement (1,7 de matière) la retient. Le tag la pousse : 2 appuis du fond sous les
+  bouts de la base (0,1 de jeu), loin des queues (x ≤ 4,2).
+- **Jack, dock** : Jinbeili USB-20C-F-06F12L-4P **captif** : il se glisse par-dessous dans
+  une fente (0,2 de jeu, 0,1 au-dessus) ; devant, la peau du port ; derrière, une barre du
+  socle (en haut) et un doigt du fond (en bas) ; un berceau du fond tient l'arrière du
+  corps. Les cliquets ne servent pas : l'épaisseur de panneau estimée n'intervient plus.
+  Port 13,0 × 7,0 : le surmoulage du câble doit y entrer (≤ 12,6 × 6,6).
+- **Jack, nomade** : encliqueté par l'extérieur dans un panneau de 1,8 (découpe 13,6 × 6,3
+  R 1,3), berceau du couvercle sous le corps.
+- **Sans résistances CC 5,1 kΩ : seul un câble USB-A → C donne du 5 V** (C → C ou chargeur
+  USB-C : rien). Pas de correction possible sur ce jack 4 fils.
+- **Pourquoi à l'arrière** : le bandeau derrière le tag loge le jack (son corps de 14 finit
+  2,5 avant la fiche, fils ≈ 20 mm). Axe à 6,9 du bureau, dock long de 73,6 : une traction
+  du câble le fait glisser (≈ 0,6 × son poids) bien avant de le basculer (≈ 4,5 × vers
+  l'arrière, 2,6 × sur le côté).
+- **Lest et patins** : lest acier ≤ 27,5 × 25,5 × 6 mm (≈ 33 g, plat acier coupé, scotché
+  double face) dans un logement sous la batterie du tag, tenu par des nervures ; 4 patins
+  silicone Ø 10 × 1 dans des logements Ø 10,4 × 0,6. Masse ≈ 75 g tag compris.
+- **Œillet** : puits fermé Ø 5,6 sous l'œillet, prolongé sur la diagonale jusqu'à 1,5 au-delà
+  du coin du tag, 3 mm sous le fond, 1,5 de paroi jusqu'à l'extérieur : un anneau brisé
+  (fil ≤ 2 mm) reste accroché, le bord n'est pas ouvert. Creux sous le bouton et sous les
+  points de lumière (rien n'appuie) ; ceux-ci regardent le fond, invisibles sur le dock
+  comme sous le nomade.
+- **Fermeture** : fond encastré dans une peau (2,0 dock / 0,8 nomade), posé sur une
+  feuillure ; bourrelets R 0,3 dans des gorges R 0,35 (0,2 de serrage, 4 sur le dock, 3 sur
+  le nomade). Encoche pour une spatule dessous, à l'avant ; une goutte de cyanoacrylate si
+  ça ne tient pas.
+- **Montage** :
+  1. Poser la fiche sur le J5 du tag (elle ne colle que dans un sens), marquer son bout côté
+     x − ; repérer au multimètre la queue en face de chaque broche du J5 (1 VBUS, 2 GND,
+     3 D+, 4 D− : à confirmer).
+  2. Nomade seulement : passer les 4 fils du jack par la découpe depuis l'extérieur et
+     l'enfoncer jusqu'au clic.
+  3. Couper les fils (≈ 20 mm), gaine thermo, souder sur les queues.
+  4. Enfoncer la fiche par-dessous, collerette contre l'épaulement : le nez dépasse de 0,3.
+  5. Dock : glisser le jack par-dessous dans sa fente, prise centrée dans le port ; lest
+     scotché dans son logement.
+  6. Ranger les fils, clipser le fond (son doigt bloque la collerette), poser les patins.
+  7. Essai : tag posé → charge ; série USB visible sur le PC (câble A → C).
+- **À valider sur la première impression** : serrage de la fiche (sinon CA), clips du fond,
+  nid du tag (0,3 = tolérance MJF), passage du surmoulage dans le port, panneau 1,8 du
+  nomade (estimé : `J_PANEL`), force des aimants contre la traction du câble, pic de VBUS à
+  la pose. Le STEP du jack ferme ses cliquets par une rampe qui traverse le panneau du
+  nomade : `--check` ignore ce volume (≈ 1,7 mm³ par cliquet).
+
+Rendus : `dock/ezCORE_Dock.png`, `dock/ezCORE_Nomade.png` (V5 : `MeshTag_*.png`).
+
 ## Fabrication JLCPCB
 
 ```bash
@@ -331,6 +498,9 @@ python3 tools/export_jlc.py                  # fab/jlc/
 bash   tools/export_docs.sh                  # fab/schematic.png, render_top/bottom.png
 (cd enclosure && uv run --python 3.12 --with cadquery python gen_case.py --check)
 (cd enclosure && uv run --python 3.12 --with cadquery --with matplotlib --with pyvista python gen_figures.py)
+(cd enclosure_alt && uv run --python 3.12 --with cadquery python gen_case_alt.py --check)
+(cd dock && uv run --python 3.12 --with cadquery python gen_dock.py --check)
+(cd ../brand && uv run --with fonttools python gen_brand.py)       # logos SVG/PNG
 ```
 
 Freerouting n'est pas déterministe : chaque routage donne un tracé différent, toujours
@@ -351,8 +521,14 @@ hardware/
 │           export_step.py · export_jlc.py · export_docs.sh
 ├── fab/    jlc/ (seul jeu de fabrication) · BOM.csv · schematic.png · render_top/bottom.png
 │           MeshTag_PCB*.step · MeshTag_cotes.svg/.png
-└── enclosure/   gen_case.py → MeshTag_Coque_Arriere / _Avant, MeshTag_Bouton[_court|_long] (.step, .stl)
-                 gen_figures.py → MeshTag_Coupes.png, MeshTag_Boitier.png, fab/MeshTag_cotes.*
+├── enclosure/   gen_case.py → MeshTag_Coque_Arriere / _Avant, MeshTag_Bouton[_court|_long] (.step, .stl)
+│                gen_figures.py → MeshTag_Coupes.png, MeshTag_Boitier.png, fab/MeshTag_cotes.*
+├── enclosure_alt/  gen_case_alt.py → ezCORE_Coque_Arriere / _Avant, ezCORE_Bouton[_court|_long]
+│                   gen_figures_alt.py → ezCORE_Coque_Alt*.png
+└── dock/        gen_dock.py → ezCORE_Dock_Socle / _Fond, ezCORE_Nomade_Corps / _Fond (+ MeshTag_* : --tag v5)
+brand/           BRANDING.md (fait foi) · ezcore-brandbook.html · mark.py (géométrie du signe)
+                 gen_brand.py → logo/ (mark, wordmark, lockup, favicon) · fonts/ Archivo (OFL)
+                 exploration/logos-preview.html (10 pistes, la 10 retenue)
 ```
 
 ## Modèles 3D
