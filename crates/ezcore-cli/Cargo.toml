@@ -1,0 +1,15 @@
+[package]
+name = "ezcore-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Developer CLI for ezCORE (devkit & V5 testing, protocol inspection, DFU)"
+
+[[bin]]
+name = "ezcore"
+path = "src/main.rs"
+
+[dependencies]
+ezcore-proto = { workspace = true }
+ezcore-core = { workspace = true }
+tokio = { workspace = true }

@@ -1,0 +1,19 @@
+[package]
+name = "ezcore-app"
+version = "0.1.0"
+edition = "2024"
+description = "ezCORE native companion app (Desktop Linux/macOS/Windows + Mobile iOS/Android)"
+
+[lib]
+name = "ezcore_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["sync"] }
+ezcore-proto = { path = "../../../crates/ezcore-proto" }
+ezcore-core = { path = "../../../crates/ezcore-core" }

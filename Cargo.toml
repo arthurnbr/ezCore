@@ -1,0 +1,23 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/ezcore-proto",
+    "crates/ezcore-core",
+    "crates/ezcore-cli",
+]
+exclude = [
+    "apps/ezcore-app/src-tauri",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+ezcore-proto = { path = "crates/ezcore-proto" }
+ezcore-core = { path = "crates/ezcore-core" }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+async-trait = "0.1"

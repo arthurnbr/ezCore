@@ -12,3 +12,17 @@ hardware/drc_failed.rpt
 # old fabrication outputs: the only order set is hardware/fab/jlc/
 hardware/production/
 hardware/fab/gerbers/
+
+# Rust
+/target/
+**/target/
+
+# Node / Tauri UI
+node_modules/
+apps/ezcore-app/dist/
+apps/ezcore-app/src-tauri/gen/
+
+# PlatformIO
+firmware/.pio/
+firmware/dist/
+

@@ -1,0 +1,135 @@
+/* Tokens issus de brand/BRANDING.md */
+:root {
+  --carbone: #0a0a0b;
+  --graphite: #151517;
+  --ardoise: #2b2b2e;
+  --cendre: #8e8d89;
+  --givre: #ececea;
+  --or-pogo: #c9a54c;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--carbone);
+  color: var(--givre);
+  font-family: "Archivo", system-ui, -apple-system, sans-serif;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.mono {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+.shell {
+  width: 100%;
+  max-width: 440px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.wordmark {
+  font-size: 1.25rem;
+  letter-spacing: 0.04em;
+}
+
+.wordmark .ez {
+  font-weight: 300;
+}
+
+.wordmark .core {
+  font-weight: 800;
+}
+
+.badge {
+  font-size: 0.75rem;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--ardoise);
+  color: var(--cendre);
+}
+
+.badge.connected {
+  border-color: var(--or-pogo);
+  color: var(--or-pogo);
+}
+
+.card {
+  background: var(--graphite);
+  border: 1px solid var(--ardoise);
+  border-radius: 14px;
+  padding: 16px;
+}
+
+.row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.right {
+  text-align: right;
+}
+
+.label {
+  font-size: 0.75rem;
+  color: var(--cendre);
+  margin-bottom: 4px;
+}
+
+.value {
+  font-size: 0.9rem;
+}
+
+.actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.btn {
+  background: var(--graphite);
+  color: var(--givre);
+  border: 1px solid var(--ardoise);
+  border-radius: 10px;
+  padding: 12px 14px;
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+  transition: border-color 150ms ease, opacity 150ms ease;
+}
+
+.btn:hover:not(:disabled) {
+  border-color: var(--givre);
+}
+
+.btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.foot {
+  font-size: 0.75rem;
+  color: var(--cendre);
+  text-align: center;
+}

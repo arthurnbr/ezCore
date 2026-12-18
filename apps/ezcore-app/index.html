@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ezCORE</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <div class="brand">
+          <svg class="chirp" viewBox="0 0 64 64" width="24" height="24" aria-hidden="true">
+            <path
+              d="M8 32 C14 14, 20 14, 24 32 C27 46, 31 46, 34 32 C36 20, 39 20, 41 32 C43 42, 45 42, 47 32 C49 22, 51 22, 53 32 C54 36, 55 36, 56 32"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="4.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+          <span class="wordmark"><span class="ez">ez</span><span class="core">CORE</span></span>
+        </div>
+        <span id="transport-badge" class="badge">Déconnecté</span>
+      </header>
+
+      <section class="card">
+        <div class="row">
+          <div>
+            <p class="label">Liaison active</p>
+            <p id="link-detail" class="value mono">En attente (USB &gt; BLE)</p>
+          </div>
+          <div class="right">
+            <p class="label">Runtime</p>
+            <p id="runtime-mode" class="value mono">—</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="actions">
+        <button id="btn-connect-ble" class="btn">Connecter BLE</button>
+        <button id="btn-connect-usb" class="btn">Connecter USB</button>
+        <button id="btn-advert" class="btn" disabled>Advert</button>
+        <button id="btn-ota" class="btn" disabled>Mise à jour OTA</button>
+      </section>
+
+      <footer class="foot mono">
+        Le réseau, sans le réseau.
+      </footer>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

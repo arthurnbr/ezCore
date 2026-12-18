@@ -1,0 +1,13 @@
+[package]
+name = "ezcore-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Shared cross-platform core for ezCORE (USB > BLE transport mux, session, OTA DFU)"
+
+[dependencies]
+ezcore-proto = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+async-trait = { workspace = true }
