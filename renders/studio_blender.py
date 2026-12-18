@@ -227,11 +227,41 @@ def build_simple_material(name, spec):
     return mat
 
 
+def build_cable_fade_material(name, spec):
+    """Gaine USB-C qui se fond progressivement dans le noir #0A0A0B à l'arrière (zéro bout coupé)."""
+    mat = build_simple_material(name, spec)
+    nt = mat.node_tree
+    out = nt.nodes.get("Material Output")
+    bsdf = nt.nodes.get("Principled BSDF")
+
+    tex_coord = nt.nodes.new("ShaderNodeTexCoord")
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    # En repère bureau dock, le câble part vers +Y (de ~25 mm à ~120 mm)
+    ramp = nt.nodes.new("ShaderNodeMapRange")
+    ramp.clamp = True
+    ramp.inputs["From Min"].default_value = 0.048
+    ramp.inputs["From Max"].default_value = 0.095
+    ramp.inputs["To Min"].default_value = 0.0
+    ramp.inputs["To Max"].default_value = 1.0
+
+    transp = nt.nodes.new("ShaderNodeBsdfTransparent")
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    nt.links.new(tex_coord.outputs["Object"], sep.inputs["Vector"])
+    nt.links.new(sep.outputs["Y"], ramp.inputs["Value"])
+    nt.links.new(ramp.outputs["Result"], mix.inputs["Fac"])
+    nt.links.new(bsdf.outputs["BSDF"], mix.inputs[1])
+    nt.links.new(transp.outputs["BSDF"], mix.inputs[2])
+    nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
+    return mat
+
+
 def create_all_materials():
     mats = {}
     for key, spec in config.MATERIALS.items():
         if key.startswith("pa12_"):
             mats[key] = build_pa12_material(key, spec)
+        elif key == "cable_jacket":
+            mats[key] = build_cable_fade_material(key, spec)
         else:
             mats[key] = build_simple_material(key, spec)
     return mats
@@ -333,23 +363,65 @@ def setup_world_and_floor(transparent=False):
     world = bpy.data.worlds.new("ezCORE_DarkStudio")
     scene.world = world
     world.use_nodes = True
-    bg = world.node_tree.nodes.get("Background")
-    # Quasi-noir pur : negative fill naturel qui préserve la profondeur du Carbone #0A0A0B
-    bg.inputs["Color"].default_value = hex_to_linear("#050506")
-    bg.inputs["Strength"].default_value = 0.012
+    nt = world.node_tree
+    nt.nodes.clear()
 
-    # Sol studio noir profond mat (contact doux sans polluer les noirs)
+    # Astuce studio web seamless :
+    # - Rayons caméra : exact Carbone #0A0A0B (fondu 100 % invisible dans la page web)
+    # - Rayons d'éclairage : noir pur (negative fill maximal, zéro voile gris)
+    out = nt.nodes.new("ShaderNodeOutputWorld")
+    lp = nt.nodes.new("ShaderNodeLightPath")
+    bg_lit = nt.nodes.new("ShaderNodeBackground")
+    bg_lit.inputs["Color"].default_value = (0.0, 0.0, 0.0, 1.0)
+    bg_lit.inputs["Strength"].default_value = 0.0
+
+    bg_cam = nt.nodes.new("ShaderNodeBackground")
+    bg_cam.inputs["Color"].default_value = hex_to_linear(config.PALETTE["carbone"])
+    bg_cam.inputs["Strength"].default_value = 1.0
+
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    nt.links.new(lp.outputs["Is Camera Ray"], mix.inputs["Fac"])
+    nt.links.new(bg_lit.outputs["Background"], mix.inputs[1])
+    nt.links.new(bg_cam.outputs["Background"], mix.inputs[2])
+    nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
+
+    # Sol studio noir mat à fondu radial transparent : ombre de contact douce sous l'objet,
+    # bords de cadre 100 % Carbone #0A0A0B sans couture sur le site web.
     bpy.ops.mesh.primitive_plane_add(size=2.4, location=(0.0, 0.0, -0.0050))
     floor = bpy.context.active_object
     floor.name = "Studio_Floor"
     floor.is_shadow_catcher = transparent
     fmat = bpy.data.materials.new("Studio_Floor_Mat")
     fmat.use_nodes = True
-    bsdf = fmat.node_tree.nodes.get("Principled BSDF")
-    bsdf.inputs["Base Color"].default_value = hex_to_linear("#040405")
-    bsdf.inputs["Roughness"].default_value = 0.72
-    if "Specular IOR Level" in bsdf.inputs:
-        bsdf.inputs["Specular IOR Level"].default_value = 0.10
+    fnt = fmat.node_tree
+    fnt.nodes.clear()
+
+    fout = fnt.nodes.new("ShaderNodeOutputMaterial")
+    fbsdf = fnt.nodes.new("ShaderNodeBsdfPrincipled")
+    fbsdf.inputs["Base Color"].default_value = hex_to_linear("#040405")
+    fbsdf.inputs["Roughness"].default_value = 0.72
+    if "Specular IOR Level" in fbsdf.inputs:
+        fbsdf.inputs["Specular IOR Level"].default_value = 0.12
+
+    tc = fnt.nodes.new("ShaderNodeTexCoord")
+    vlen = fnt.nodes.new("ShaderNodeVectorMath")
+    vlen.operation = "LENGTH"
+    framp = fnt.nodes.new("ShaderNodeMapRange")
+    framp.clamp = True
+    framp.interpolation_type = "SMOOTHSTEP"
+    framp.inputs["From Min"].default_value = 0.055
+    framp.inputs["From Max"].default_value = 0.155
+    framp.inputs["To Min"].default_value = 0.0
+    framp.inputs["To Max"].default_value = 1.0
+
+    ftransp = fnt.nodes.new("ShaderNodeBsdfTransparent")
+    fmix = fnt.nodes.new("ShaderNodeMixShader")
+    fnt.links.new(tc.outputs["Object"], vlen.inputs[0])
+    fnt.links.new(vlen.outputs["Value"], framp.inputs["Value"])
+    fnt.links.new(framp.outputs["Result"], fmix.inputs["Fac"])
+    fnt.links.new(fbsdf.outputs["BSDF"], fmix.inputs[1])
+    fnt.links.new(ftransp.outputs["BSDF"], fmix.inputs[2])
+    fnt.links.new(fmix.outputs["Shader"], fout.inputs["Surface"])
     floor.data.materials.append(fmat)
     return floor
 
@@ -447,13 +519,13 @@ def setup_lighting_rig():
         # 7. Rasant dédié au logo Chirp + face commande sur le dock incliné à 24°
         "dock_chirp": add_studio_area(
             "Dock_Chirp_Key",
-            loc_mm=(-210, -240, 180),
-            target_mm=(0, 0, 32),
-            size_x_mm=200,
-            size_y_mm=65,
-            energy=0.42,
-            kelvin=5750,
-            spread_deg=40.0,
+            loc_mm=(-275, -185, 135),
+            target_mm=(0, 0, 30),
+            size_x_mm=190,
+            size_y_mm=55,
+            energy=0.18,
+            kelvin=5700,
+            spread_deg=36.0,
         ),
     }
     for obj in lights.values():
@@ -570,55 +642,231 @@ def configure_shot_state(shot_spec, roots, groups, mats, lights, floor, manifest
         floor.location.z = -5.4 * MM
 
 
-# ------------------------------------------------------------------ Séquence scroll-scrubbing
+# ------------------------------------------------------------------ Séquences d'animation web
+def _smooth_all_fcurves(objs):
+    for obj in objs:
+        if obj and obj.animation_data and obj.animation_data.action:
+            action = obj.animation_data.action
+            fcurves = getattr(action, "fcurves", None)
+            if fcurves is None and hasattr(action, "layers"):
+                # Blender 5.x slotted actions
+                for layer in action.layers:
+                    for strip in layer.strips:
+                        for bag in getattr(strip, "channelbags", []):
+                            for fc in bag.fcurves:
+                                for kp in fc.keyframe_points:
+                                    kp.interpolation = "BEZIER"
+                                    kp.handle_left_type = "AUTO_CLAMPED"
+                                    kp.handle_right_type = "AUTO_CLAMPED"
+                continue
+            for fc in fcurves or []:
+                for kp in fc.keyframe_points:
+                    kp.interpolation = "BEZIER"
+                    kp.handle_left_type = "AUTO_CLAMPED"
+                    kp.handle_right_type = "AUTO_CLAMPED"
+
+
+def _key_led(mats, frame, red=0.0, green=0.0):
+    for key, val in (("led_red", red), ("led_green", green)):
+        bsdf = mats[key].node_tree.nodes.get("Principled BSDF")
+        if bsdf and "Emission Strength" in bsdf.inputs:
+            bsdf.inputs["Base Color"].default_value = hex_to_linear(config.MATERIALS[key]["base_hex"])
+            bsdf.inputs["Emission Strength"].default_value = val
+            bsdf.inputs["Emission Strength"].keyframe_insert(data_path="default_value", frame=frame)
+
+
+def _key_light_energy(light_obj, frame, energy):
+    light_obj.hide_render = False
+    light_obj.data.energy = energy
+    light_obj.data.keyframe_insert(data_path="energy", frame=frame)
+
+
 def build_scroll_hero_animation(roots, groups, mats, lights, floor, cam, total_frames):
-    """Anime 4 actes fluides pour le scroll-telling produit (Apple/Nothing style)."""
+    """Animation phare scroll-scrubbing (4 actes, apesanteur sans couture sur #0A0A0B).
+
+    Acte 1 (0–25 %)  : Face commande — balayage lumineux sur le Chirp, bouton mat, LED verte.
+    Acte 2 (25–48 %) : Retournement 180° — face dock nue + éclat chaud sur les 4 contacts Or.
+    Acte 3 (48–80 %) : Vue éclatée Open Source — couches PCB/XIAO/Wio/LiPo/coques sans fils parasites.
+    Acte 4 (80–100 %): Refermeture magnétique propre → pose hero finale.
+    """
     scene = bpy.context.scene
     scene.frame_start = 1
     scene.frame_end = total_frames
     set_collection_visibility(roots["tag"], True)
     set_collection_visibility(roots["dock"], False)
     set_collection_visibility(roots["nomade"], False)
-    set_led_emission(mats, red=0.0, green=2.8)
-    floor.location.z = -48.0 * MM
-    lights["pogo_card"].hide_render = False
+    # Apesanteur pure : sol masqué → bords 100 % Carbone #0A0A0B, zéro coupure au retournement
+    floor.hide_render = True
+    floor.hide_viewport = True
 
     tag = roots["tag"]
     f1 = 1
-    f2 = int(total_frames * 0.25)   # fin acte 1 : face commande
-    f3 = int(total_frames * 0.50)   # fin acte 2 : face pogo (or)
-    f4 = int(total_frames * 0.78)   # fin acte 3 : éclaté max (open source)
-    f5 = total_frames               # fin acte 4 : refermé hero 3/4
+    f2 = max(2, int(total_frames * 0.24))   # fin acte 1 : face commande
+    f3 = max(3, int(total_frames * 0.46))   # fin acte 2 : face pogo (or)
+    f4 = max(4, int(total_frames * 0.56))   # début ouverture éclaté
+    f5 = max(5, int(total_frames * 0.76))   # apogée éclaté Open Source
+    f6 = total_frames                       # refermé hero 3/4
 
-    def key_tag(frame, rot_deg, explode):
+    def key_tag(frame, rot_deg, explode, loc_mm=(0.0, 0.0, 0.0)):
+        tag.location = tuple(v * MM for v in loc_mm)
+        tag.keyframe_insert(data_path="location", frame=frame)
         tag.rotation_euler = Euler([math.radians(a) for a in rot_deg], "XYZ")
         tag.keyframe_insert(data_path="rotation_euler", frame=frame)
         apply_exploded(groups, factor=explode)
         for g in ("tag_back", "tag_front", "tag_button", "tag_pcb", "tag_pogo", "tag_lipo"):
             groups[g].keyframe_insert(data_path="location", frame=frame)
 
-    key_tag(f1, (198.0, 0.0, -18.0), 0.0)
-    key_tag(f2, (192.0, 0.0, 14.0), 0.0)
-    key_tag(f3, (16.0, 0.0, 22.0), 0.0)
-    key_tag(f4, (24.0, 0.0, -28.0), 1.0)
-    key_tag(f5, (194.0, 0.0, -12.0), 0.0)
+    # Acte 1 : face commande inclinée FACE caméra (rx=232° → normale vers -Y/+Z, Chirp gauche→droite, œillet en haut)
+    key_tag(f1, (232.0, 0.0, -16.0), 0.0)
+    key_tag(f2, (224.0, 0.0, 14.0), 0.0)
+    # Acte 2 : retournement fluide sur la face pogo (rx=56° → face pogo inclinée vers caméra, contacts Or #C9A54C)
+    key_tag(f3, (56.0, 0.0, 16.0), 0.0)
+    # Acte 3 : ouverture progressive en couches (3/4 calme pour lire XIAO, Wio, LiPo + Kapton)
+    key_tag(f4, (36.0, 0.0, -12.0), 0.45)
+    key_tag(f5, (28.0, 0.0, -32.0), 1.0, loc_mm=(0.0, 0.0, -2.0))
+    # Acte 4 : refermeture magnétique et retour calme face commande
+    key_tag(f6, (232.0, 0.0, -16.0), 0.0)
 
-    # Caméra orbitale très calme (zéro vertige)
-    aim_camera(cam, (-145.0, -275.0, 165.0), (0.0, 0.0, 0.0), lens_mm=95.0, fstop=6.3)
+    # Gestion propre de la visibilité interne (cachée quand le tag est fermé, zéro fil visible ;
+    # on garde les pastilles LED visibles pour que le point vert éclaire le guide époxy fermé)
+    for g in ("tag_pcb", "tag_lipo"):
+        for child in groups[g].children_recursive:
+            if child.name.startswith("tag_led_"):
+                continue
+            for fr, hide in ((f1, True), (f3, True), (f3 + 1, False), (f6 - 2, False), (f6, True)):
+                child.hide_render = hide
+                child.keyframe_insert(data_path="hide_render", frame=fr)
+
+    # Respiration LED verte sur face commande, éteinte pendant l'éclaté
+    _key_led(mats, f1, red=0.0, green=22.0)
+    _key_led(mats, f2, red=0.0, green=28.0)
+    _key_led(mats, f3, red=0.0, green=0.0)
+    _key_led(mats, f5, red=0.0, green=0.0)
+    _key_led(mats, f6, red=0.0, green=22.0)
+
+    # Repositionne pogo_card côté avant-haut pour faire briller les 4 contacts Or sur la face inclinée à 56°
+    pogo_loc = Vector((-90.0 * MM, -225.0 * MM, 205.0 * MM))
+    lights["pogo_card"].location = pogo_loc
+    lights["pogo_card"].rotation_euler = (Vector((0.0, 0.0, 0.0)) - pogo_loc).to_track_quat("-Z", "Y").to_euler()
+
+    # Relais lumineux : Chirp kicker sur acte 1 & 4, carte Or pogo sur acte 2
+    _key_light_energy(lights["chirp_kicker"], f1, 0.22)
+    _key_light_energy(lights["chirp_kicker"], f2, 0.26)
+    _key_light_energy(lights["chirp_kicker"], f3, 0.0)
+    _key_light_energy(lights["chirp_kicker"], f5, 0.06)
+    _key_light_energy(lights["chirp_kicker"], f6, 0.22)
+
+    _key_light_energy(lights["pogo_card"], f1, 0.0)
+    _key_light_energy(lights["pogo_card"], f2, 0.0)
+    _key_light_energy(lights["pogo_card"], f3, 0.14)
+    _key_light_energy(lights["pogo_card"], f5, 0.04)
+    _key_light_energy(lights["pogo_card"], f6, 0.0)
+
+    # Caméra téléobjectif très calme (recule proprement sur l'éclaté pour garder une belle marge)
+    aim_camera(cam, (-15.0, -260.0, 88.0), (0.0, 0.0, 0.0), lens_mm=95.0, use_dof=False)
     cam.keyframe_insert(data_path="location", frame=f1)
-    aim_camera(cam, (195.0, -310.0, 165.0), (0.0, 0.0, 0.0), lens_mm=95.0, fstop=6.3)
-    cam.keyframe_insert(data_path="location", frame=f4)
-    aim_camera(cam, (-135.0, -260.0, 155.0), (0.0, 0.0, 0.0), lens_mm=95.0, fstop=6.3)
-    cam.keyframe_insert(data_path="location", frame=f5)
+    cam.keyframe_insert(data_path="rotation_euler", frame=f1)
 
-    # Smooth Bezier sur toutes les courbes
-    for obj in [tag, cam, *groups.values()]:
-        if obj.animation_data and obj.animation_data.action:
-            for fc in obj.animation_data.action.fcurves:
-                for kp in fc.keyframe_points:
-                    kp.interpolation = "BEZIER"
-                    kp.handle_left_type = "AUTO_CLAMPED"
-                    kp.handle_right_type = "AUTO_CLAMPED"
+    aim_camera(cam, (22.0, -265.0, 92.0), (0.0, 0.0, 0.0), lens_mm=95.0, use_dof=False)
+    cam.keyframe_insert(data_path="location", frame=f3)
+    cam.keyframe_insert(data_path="rotation_euler", frame=f3)
+
+    aim_camera(cam, (125.0, -375.0, 152.0), (0.0, 0.0, -1.0), lens_mm=90.0, use_dof=False)
+    cam.keyframe_insert(data_path="location", frame=f5)
+    cam.keyframe_insert(data_path="rotation_euler", frame=f5)
+
+    aim_camera(cam, (-15.0, -260.0, 88.0), (0.0, 0.0, 0.0), lens_mm=95.0, use_dof=False)
+    cam.keyframe_insert(data_path="location", frame=f6)
+    cam.keyframe_insert(data_path="rotation_euler", frame=f6)
+
+    _smooth_all_fcurves([tag, cam, *groups.values(), lights["chirp_kicker"].data, lights["pogo_card"].data])
+
+
+def build_hero_loop_animation(roots, groups, mats, lights, floor, cam, total_frames):
+    """Boucle infinie 100 % seamless (lévitation calme, respiration LED verte, reflet sur Chirp)."""
+    scene = bpy.context.scene
+    scene.frame_start = 1
+    scene.frame_end = total_frames
+    set_collection_visibility(roots["tag"], True)
+    set_collection_visibility(roots["dock"], False)
+    set_collection_visibility(roots["nomade"], False)
+    floor.hide_render = True
+    floor.hide_viewport = True
+
+    tag = roots["tag"]
+    reset_exploded(groups)
+    lights["chirp_kicker"].hide_render = False
+    lights["pogo_card"].hide_render = True
+
+    for i in range(total_frames + 1):
+        frame = 1 + i
+        phase = 2.0 * math.pi * (i / total_frames)
+        rx = 230.0 + 6.0 * math.sin(phase)
+        ry = 4.0 * math.sin(phase * 2.0)
+        rz = -10.0 + 12.0 * math.cos(phase)
+        dz = 1.8 * math.sin(phase)
+        tag.location = (0.0, 0.0, dz * MM)
+        tag.rotation_euler = Euler([math.radians(rx), math.radians(ry), math.radians(rz)], "XYZ")
+        tag.keyframe_insert(data_path="location", frame=frame)
+        tag.keyframe_insert(data_path="rotation_euler", frame=frame)
+        _key_led(mats, frame, red=0.0, green=14.0 + 8.0 * (0.5 + 0.5 * math.sin(phase)))
+
+    aim_camera(cam, (-28.0, -240.0, 92.0), (0.0, 0.0, 0.0), lens_mm=100.0, use_dof=False)
+
+
+def build_dock_drop_animation(roots, groups, mats, lights, floor, cam, manifest, total_frames):
+    """Le tag descend le long de l'axe 24° dans le dock → clic magnétique → LEDs charge/état s'allument."""
+    scene = bpy.context.scene
+    scene.frame_start = 1
+    scene.frame_end = total_frames
+    set_collection_visibility(roots["tag"], True)
+    set_collection_visibility(roots["dock"], True)
+    set_collection_visibility(roots["nomade"], False)
+    reset_exploded(groups)
+
+    floor.hide_render = False
+    floor.hide_viewport = False
+    floor.location.z = -0.2 * MM
+    lights["dock_chirp"].hide_render = False
+    lights["pogo_card"].hide_render = True
+
+    m_seated = Matrix(manifest["tag_canon_to_desk_matrix"])
+    # Vecteur d'insertion le long du plan incliné à 24° (retrait de 34 mm vers le haut/arrière)
+    tilt_rad = math.radians(24.0)
+    insert_vec = Vector((0.0, math.sin(tilt_rad), math.cos(tilt_rad))) * (34.0 * MM)
+    m_hover = Matrix.Translation(insert_vec) @ m_seated
+
+    tag = roots["tag"]
+    f1 = 1
+    f_click = int(total_frames * 0.55)
+    f_lit = min(total_frames, f_click + 10)
+    f_end = total_frames
+
+    def key_mat(frame, mat):
+        loc, rot, _ = mat.decompose()
+        tag.location = loc
+        tag.rotation_euler = rot.to_euler("XYZ")
+        tag.keyframe_insert(data_path="location", frame=frame)
+        tag.keyframe_insert(data_path="rotation_euler", frame=frame)
+
+    key_mat(f1, m_hover)
+    key_mat(f_click, m_seated)
+    key_mat(f_end, m_seated)
+
+    # LEDs éteintes en approche → s'allument en fondu au clic magnétique sur les broches pogo !
+    _key_led(mats, f1, red=0.0, green=0.0)
+    _key_led(mats, f_click, red=0.0, green=0.0)
+    _key_led(mats, f_lit, red=24.0, green=22.0)
+    _key_led(mats, f_end, red=24.0, green=22.0)
+
+    aim_camera(cam, (155.0, -380.0, 178.0), (0.0, 0.0, 32.0), lens_mm=95.0, use_dof=False)
+    cam.keyframe_insert(data_path="location", frame=f1)
+    cam.keyframe_insert(data_path="rotation_euler", frame=f1)
+    aim_camera(cam, (165.0, -350.0, 165.0), (0.0, 0.0, 26.0), lens_mm=95.0, use_dof=False)
+    cam.keyframe_insert(data_path="location", frame=f_end)
+    cam.keyframe_insert(data_path="rotation_euler", frame=f_end)
+
+    _smooth_all_fcurves([tag, cam])
 
 
 # ------------------------------------------------------------------ Export GLB web (Draco)
@@ -659,7 +907,8 @@ def parse_args():
     p = argparse.ArgumentParser(description="Studio Cycles ezCORE")
     p.add_argument("--preset", choices=list(config.PRESETS), default="draft")
     p.add_argument("--shot", default=None, help="Nom d'un plan (`config.SHOTS`) ou `all`")
-    p.add_argument("--sequence", choices=["scroll_hero"], default=None)
+    p.add_argument("--sequence", choices=["scroll_hero", "hero_loop", "dock_drop"], default=None)
+    p.add_argument("--frames", default=None, help="Liste de frames clés pour QA (ex: 1,22,42,68,90)")
     p.add_argument("--export-glb", action="store_true")
     p.add_argument("--save-blend", action="store_true")
     p.add_argument("--transparent", action="store_true")
@@ -722,14 +971,28 @@ def main():
             print(f"[Render] {sname} ({preset['res_still'][0]}x{preset['res_still'][1]}, {preset['samples']} smp)")
             bpy.ops.render.render(write_still=True)
 
-    if args.sequence == "scroll_hero":
-        seq_dir = os.path.join(OUT_DIR, "seq_scroll_hero", args.preset)
+    if args.sequence:
+        seq_dir = os.path.join(OUT_DIR, f"seq_{args.sequence}", args.preset)
         os.makedirs(seq_dir, exist_ok=True)
         scene.render.resolution_x, scene.render.resolution_y = preset["res_seq"]
-        build_scroll_hero_animation(roots, groups, mats, lights, floor, cam, preset["seq_frames"])
-        scene.render.filepath = os.path.join(seq_dir, "frame_")
-        print(f"[Sequence] scroll_hero ({preset['seq_frames']} frames → {seq_dir})")
-        bpy.ops.render.render(animation=True)
+        if args.sequence == "scroll_hero":
+            build_scroll_hero_animation(roots, groups, mats, lights, floor, cam, preset["seq_frames"])
+        elif args.sequence == "hero_loop":
+            build_hero_loop_animation(roots, groups, mats, lights, floor, cam, preset["seq_frames"])
+        elif args.sequence == "dock_drop":
+            build_dock_drop_animation(roots, groups, mats, lights, floor, cam, manifest, preset["seq_frames"])
+
+        if args.frames:
+            frame_list = [int(x.strip()) for x in args.frames.split(",") if x.strip()]
+            print(f"[QA] {args.sequence} keyframes {frame_list} → {seq_dir}")
+            for fr in frame_list:
+                scene.frame_set(fr)
+                scene.render.filepath = os.path.join(seq_dir, f"frame_{fr:04d}.png")
+                bpy.ops.render.render(write_still=True)
+        else:
+            scene.render.filepath = os.path.join(seq_dir, "frame_")
+            print(f"[Sequence] {args.sequence} ({preset['seq_frames']} frames → {seq_dir})")
+            bpy.ops.render.render(animation=True)
 
 
 if __name__ == "__main__":

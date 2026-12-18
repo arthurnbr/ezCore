@@ -24,24 +24,38 @@ MM_TO_M = 0.001
 
 # ------------------------------------------------------------------ Résolutions & qualité
 PRESETS = {
+    "qa": {
+        "res_still": (1280, 720),
+        "res_seq": (960, 540),
+        "samples": 32,
+        "seq_frames": 90,
+        "denoise": True,
+    },
     "draft": {
         "res_still": (1280, 960),
-        "res_seq": (960, 540),
+        "res_seq": (1280, 720),
         "samples": 48,
+        "seq_frames": 90,
+        "denoise": True,
+    },
+    "film_fhd": {
+        "res_still": (1920, 1080),
+        "res_seq": (1920, 1080),
+        "samples": 40,
         "seq_frames": 60,
         "denoise": True,
     },
     "web": {
         "res_still": (2400, 1800),
         "res_seq": (1920, 1080),
-        "samples": 192,
+        "samples": 128,
         "seq_frames": 150,
         "denoise": True,
     },
     "hero_4k": {
         "res_still": (3840, 2160),
         "res_seq": (2560, 1440),
-        "samples": 384,
+        "samples": 256,
         "seq_frames": 180,
         "denoise": True,
     },
