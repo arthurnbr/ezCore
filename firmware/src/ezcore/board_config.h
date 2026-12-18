@@ -63,8 +63,8 @@
   #define EZCORE_FW_PATCH 0
 #endif
 
-// Adafruit nRF52840 bootloader GPREGRET magic values + ezCORE user-off flag
+// Adafruit nRF52840 bootloader GPREGRET magic values (wiring.c) + ezCORE user-off flag
 #define EZ_MAGIC_UF2_RESET        0x57u
 #define EZ_MAGIC_SERIAL_DFU_RESET 0x4Eu
-#define EZ_MAGIC_BLE_OTA_RESET    0xB1u
+#define EZ_MAGIC_BLE_OTA_RESET    0xA8u
 #define EZ_MAGIC_USER_OFF         0xA1u

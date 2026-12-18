@@ -224,10 +224,11 @@ impl EzCoreClient {
     pub async fn handshake(&self) -> Result<HandshakeResult, ClientError> {
         // 1. Optional CMD_DEVICE_QUERY(3)
         let device_info = match self
-            .request_one(
+            .request_matching(
                 &MeshCoreCommand::DeviceQuery { app_target_ver: 3 }.to_bytes(),
-                Duration::from_millis(600),
+                Duration::from_millis(1500),
                 "DeviceInfo",
+                |f| matches!(f, IncomingFrame::DeviceInfo(_) | IncomingFrame::Err(_)),
             )
             .await
         {
@@ -247,13 +248,14 @@ impl EzCoreClient {
 
         // 2. Mandatory CMD_APP_START("ezCORE")
         let self_info = match self
-            .request_one(
+            .request_matching(
                 &MeshCoreCommand::AppStart {
                     app_name: "ezCORE".into(),
                 }
                 .to_bytes(),
                 DEFAULT_CMD_TIMEOUT,
                 "SelfInfo",
+                |f| matches!(f, IncomingFrame::SelfInfo(_) | IncomingFrame::Err(_)),
             )
             .await?
         {
@@ -273,12 +275,13 @@ impl EzCoreClient {
             st.active_link = self.shared.mux.active_link().await;
         }
 
-        // 3. Probe EZ_GET_CAPS with 500 ms timeout
+        // 3. Probe EZ_GET_CAPS with 800 ms timeout (ignoring any stale/async frames)
         let device_mode = match self
-            .request_one(
+            .request_matching(
                 &EzCommand::GetCaps.to_bytes(),
-                EZCORE_PROBE_TIMEOUT,
+                Duration::from_millis(800),
                 "EzCaps",
+                |f| matches!(f, IncomingFrame::EzCaps(_) | IncomingFrame::Err(_)),
             )
             .await
         {
@@ -697,16 +700,45 @@ impl EzCoreClient {
         timeout: Duration,
         label: &str,
     ) -> Result<IncomingFrame, ClientError> {
+        self.request_matching(payload, timeout, label, |_| true)
+            .await
+    }
+
+    async fn request_matching<F>(
+        &self,
+        payload: &[u8],
+        timeout: Duration,
+        label: &str,
+        mut matcher: F,
+    ) -> Result<IncomingFrame, ClientError>
+    where
+        F: FnMut(&IncomingFrame) -> bool,
+    {
         let _lock = self.cmd_lock.lock().await;
         let (tx, mut rx) = mpsc::unbounded_channel();
         let _guard = self.install_pending(tx);
 
         self.shared.mux.send_payload(payload).await?;
 
-        tokio::time::timeout(timeout, rx.recv())
-            .await
-            .map_err(|_| ClientError::Timeout(label.to_string()))?
-            .ok_or(ClientError::Closed)
+        let deadline = tokio::time::Instant::now() + timeout;
+        loop {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                return Err(ClientError::Timeout(label.to_string()));
+            }
+            let frame = tokio::time::timeout(remaining, rx.recv())
+                .await
+                .map_err(|_| ClientError::Timeout(label.to_string()))?
+                .ok_or(ClientError::Closed)?;
+            if matcher(&frame) {
+                return Ok(frame);
+            }
+            debug!(
+                ?frame,
+                expected = label,
+                "ignoring stale/unrelated frame while waiting"
+            );
+        }
     }
 
     async fn expect_ok(

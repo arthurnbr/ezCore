@@ -31,7 +31,7 @@ Le bootloader Adafruit nRF52840 lit le registre persistant `NRF_POWER->GPREGRET`
 |---|---|---|
 | `0x57` (`DFU_MAGIC_UF2_RESET`) | **USB Mass Storage UF2** | Glisser-déposer `.uf2` sur le dock |
 | `0x4E` (`DFU_MAGIC_SERIAL_ONLY_RESET`) | **USB Serial DFU** | Flash transparent depuis l'app Desktop / WebSerial |
-| `0xB1` (`DFU_MAGIC_OTA_RESET`) | **BLE OTA DFU** (service `0xFE59`) | Mise à jour sans fil depuis iOS / Android / Desktop |
+| `0xA8` (`DFU_MAGIC_OTA_RESET`) | **BLE OTA DFU** (service `0x1530` / `0xFE59`) | Mise à jour sans fil depuis iOS / Android / Desktop |
 | `0xA1` (`EZCORE_MAGIC_USER_OFF`) | *(lu par notre firmware)* | Flag interne indiquant que l'utilisateur a éteint le tag (pour le mode "charge seule" sur dock) |
 
 ## 3. Flux OTA complet

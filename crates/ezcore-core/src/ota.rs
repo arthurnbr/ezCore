@@ -527,6 +527,7 @@ pub mod dfu_legacy {
     pub const OP_RECV_FIRMWARE: u8 = 0x03;
     pub const OP_VALIDATE: u8 = 0x04;
     pub const OP_ACTIVATE_RESET: u8 = 0x05;
+    pub const OP_SYSTEM_RESET: u8 = 0x06;
     pub const OP_PRN_REQ: u8 = 0x08;
     pub const OP_RESPONSE: u8 = 0x10;
     pub const OP_PRN_NOTIF: u8 = 0x11;
@@ -570,6 +571,10 @@ pub mod dfu_legacy {
 
     pub fn pkt_activate_and_reset() -> Vec<u8> {
         vec![OP_ACTIVATE_RESET]
+    }
+
+    pub fn pkt_system_reset() -> Vec<u8> {
+        vec![OP_SYSTEM_RESET]
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -927,6 +932,8 @@ pub async fn run_ble_dfu(
 
     let secure_svc =
         crate::ble::parse_uuid(NORDIC_DFU_SERVICE_UUID).map_err(|e| OtaError::Io(e.to_string()))?;
+    let nus_svc = crate::ble::parse_uuid(ezcore_proto::uuids::NUS_SERVICE_UUID)
+        .map_err(|e| OtaError::Io(e.to_string()))?;
     let legacy_svc =
         crate::ble::parse_uuid(LEGACY_DFU_SERVICE_UUID).map_err(|e| OtaError::Io(e.to_string()))?;
 
@@ -949,11 +956,18 @@ pub async fn run_ble_dfu(
             let Ok(Some(props)) = p.properties().await else {
                 continue;
             };
+            // Skip running companion-app peripherals advertising NUS (we want the bootloader!)
+            if props.services.contains(&nus_svc) {
+                continue;
+            }
             let has_dfu_svc =
                 props.services.contains(&secure_svc) || props.services.contains(&legacy_svc);
             let name_is_dfu = props.local_name.as_deref().is_some_and(|n| {
                 let nl = n.to_ascii_lowercase();
-                nl.contains("dfu") || nl.contains("ezcore-dfu") || nl.contains("adadfu")
+                nl.contains("dfu")
+                    || nl.contains("ezcore-dfu")
+                    || nl.contains("adadfu")
+                    || nl.contains("xiao-boot")
             });
             let matches_hint = hint_lower.as_ref().is_none_or(|h| {
                 p.id().to_string().to_ascii_lowercase() == *h
@@ -983,6 +997,15 @@ pub async fn run_ble_dfu(
             scan_timeout.as_secs()
         ))
     })?;
+
+    if let Ok(Some(props)) = peripheral.properties().await {
+        info!(
+            name = ?props.local_name,
+            addr = %props.address,
+            services = ?props.services,
+            "connecting to BLE DFU bootloader"
+        );
+    }
 
     peripheral
         .connect()
@@ -1036,6 +1059,7 @@ async fn wait_ble_notif(
 
     let fut = async {
         while let Some(notif) = stream.next().await {
+            info!(uuid = %notif.uuid, data = ?notif.value, "BLE DFU notification received");
             if notif.uuid == expected_uuid {
                 return Ok(notif.value);
             }
@@ -1288,14 +1312,15 @@ async fn run_ble_legacy_dfu(
     const PRN: u16 = 12;
 
     let total_bytes = pkg.firmware_image.len();
-    peripheral
-        .subscribe(cp_char)
-        .await
-        .map_err(|e| OtaError::Io(format!("subscribe Legacy DFU CP: {e}")))?;
     let mut notifs = peripheral
         .notifications()
         .await
         .map_err(|e| OtaError::Io(format!("open Legacy DFU notifs: {e}")))?;
+    peripheral
+        .subscribe(cp_char)
+        .await
+        .map_err(|e| OtaError::Io(format!("subscribe Legacy DFU CP: {e}")))?;
+    tokio::time::sleep(Duration::from_millis(100)).await;
 
     let expect_legacy_ok = |raw: &[u8], expected_op: u8| -> Result<(), OtaError> {
         match dfu_legacy::parse_notification(raw)? {
@@ -1328,13 +1353,41 @@ async fn run_ble_legacy_dfu(
         )
         .await
         .map_err(|e| OtaError::Io(format!("Legacy DFU Start: {e}")))?;
+    tokio::time::sleep(Duration::from_millis(50)).await;
     let sizes = dfu_legacy::pkt_image_sizes(0, 0, total_bytes as u32);
     peripheral
         .write(pkt_char, &sizes, WriteType::WithoutResponse)
         .await
         .map_err(|e| OtaError::Io(format!("Legacy DFU sizes: {e}")))?;
-    let resp = wait_ble_notif(&mut notifs, cp_char.uuid, Duration::from_secs(10)).await?;
-    expect_legacy_ok(&resp, dfu_legacy::OP_START_DFU)?;
+    // Bootloader erases application flash (can take 15-35 s for 320+ KB over BLE on nRF52840).
+    let resp = wait_ble_notif(&mut notifs, cp_char.uuid, Duration::from_secs(45)).await?;
+    match dfu_legacy::parse_notification(&resp)? {
+        dfu_legacy::LegacyNotification::Response {
+            req_op: dfu_legacy::OP_START_DFU,
+            status: dfu_legacy::RESP_SUCCESS,
+        } => {}
+        dfu_legacy::LegacyNotification::Response {
+            req_op: dfu_legacy::OP_START_DFU,
+            status: 0x02,
+        } => {
+            // Bootloader was left in a non-idle state from a previous interrupted session.
+            // Send OP_SYSTEM_RESET (0x06) so it reboots cleanly for the next retry.
+            info!("Legacy DFU bootloader in INVALID_STATE; sending OP_SYSTEM_RESET (0x06)");
+            let _ = peripheral
+                .write(
+                    cp_char,
+                    &dfu_legacy::pkt_system_reset(),
+                    WriteType::WithResponse,
+                )
+                .await;
+            return Err(OtaError::ProtocolError {
+                opcode: dfu_legacy::OP_START_DFU,
+                status: 0x02,
+                message: "bootloader was in stale state and has been reset; retry OTA".into(),
+            });
+        }
+        _ => expect_legacy_ok(&resp, dfu_legacy::OP_START_DFU)?,
+    }
 
     // 2. Init Packet
     emit_progress_async(
@@ -1437,8 +1490,17 @@ async fn run_ble_legacy_dfu(
         }
     }
 
-    let fw_done = wait_ble_notif(&mut notifs, cp_char.uuid, Duration::from_secs(10)).await?;
-    expect_legacy_ok(&fw_done, dfu_legacy::OP_RECV_FIRMWARE)?;
+    // Drain any final PacketReceipt notification before the OP_RECV_FIRMWARE completion response.
+    loop {
+        let fw_done = wait_ble_notif(&mut notifs, cp_char.uuid, Duration::from_secs(15)).await?;
+        match dfu_legacy::parse_notification(&fw_done)? {
+            dfu_legacy::LegacyNotification::PacketReceipt { .. } => continue,
+            _ => {
+                expect_legacy_ok(&fw_done, dfu_legacy::OP_RECV_FIRMWARE)?;
+                break;
+            }
+        }
+    }
 
     // 5. Validate & Activate
     emit_progress_async(
@@ -1579,8 +1641,18 @@ pub fn copy_uf2_to_volume(
     let mut file = std::fs::File::create(&dest)
         .map_err(|e| OtaError::Io(format!("create destination UF2 {}: {e}", dest.display())))?;
     std::io::Write::write_all(&mut file, &data)
-        .and_then(|()| file.sync_all())
         .map_err(|e| OtaError::Io(format!("write UF2 to {}: {e}", dest.display())))?;
+    // UF2 bootloaders immediately reboot and drop USB mass storage on the final block,
+    // which commonly surfaces as EIO (5) or ENODEV (19) during sync_all().
+    if let Err(err) = file.sync_all() {
+        let is_expected_reboot = matches!(err.raw_os_error(), Some(5) | Some(19) | Some(30));
+        if !is_expected_reboot {
+            return Err(OtaError::Io(format!(
+                "sync UF2 to {}: {err}",
+                dest.display()
+            )));
+        }
+    }
 
     Ok(dest)
 }

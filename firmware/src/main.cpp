@@ -121,7 +121,7 @@ void setup() {
     //    return to System OFF as soon as VBUS drops, or boot normally on 1 click.
     if (ez_dfu::woke_from_user_off() && ez_dfu::vbus_present() && !g_button.is_pressed()) {
         g_dock_charge_only = true;
-        ez_wdt::begin(8000);
+        ez_wdt::begin(30000);
         g_power.begin(true);
         // Put Wio-SX1262 into sleep if present so charge-only stays minimal power
         if (radio_init()) {
@@ -132,9 +132,9 @@ void setup() {
         return;
     }
 
-    // 4. Normal boot: clear user-off flag & start 8 s hardware watchdog
+    // 4. Normal boot: clear user-off flag & start 30 s hardware watchdog
     ez_dfu::clear_gpregret();
-    ez_wdt::begin(8000);
+    ez_wdt::begin(30000);
 
     Serial.begin(115200);
     board.begin();
@@ -310,9 +310,12 @@ void loop() {
     g_leds.update(now);
 
     // --- Low-power wait ---
-    if (!g_mesh.hasPendingWork() && g_leds.active_pattern() == LedPattern::Off && !g_button.is_pressed()) {
-        board.sleep(0);
+    // Keep USB CDC sessions ultra-responsive (< 5 ms) via FreeRTOS yield;
+    // on battery idle, let FreeRTOS tickless idle / WFE save power without blocking USB.
+    if (g_power.usb_cdc_ready() || g_mesh.hasPendingWork() ||
+        g_leds.active_pattern() != LedPattern::Off || g_button.is_pressed()) {
+        delay(2);
     } else {
-        delay(5);
+        delay(10);
     }
 }

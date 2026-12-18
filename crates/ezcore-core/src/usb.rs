@@ -57,7 +57,7 @@ pub fn scan_usb_devices() -> Vec<UsbPortInfo> {
 
     let mut result: Vec<UsbPortInfo> = ports
         .into_iter()
-        .map(|p| match p.port_type {
+        .filter_map(|p| match p.port_type {
             SerialPortType::UsbPort(info) => {
                 let candidate = is_known_ezcore_vid(info.vid)
                     || info
@@ -68,7 +68,7 @@ pub fn scan_usb_devices() -> Vec<UsbPortInfo> {
                         .product
                         .as_deref()
                         .is_some_and(|prod| prod.to_ascii_lowercase().contains("xiao"));
-                UsbPortInfo {
+                Some(UsbPortInfo {
                     port_name: p.port_name,
                     vid: Some(info.vid),
                     pid: Some(info.pid),
@@ -76,9 +76,11 @@ pub fn scan_usb_devices() -> Vec<UsbPortInfo> {
                     product: info.product,
                     serial_number: info.serial_number,
                     is_ezcore_candidate: candidate,
-                }
+                })
             }
-            _ => UsbPortInfo {
+            // Skip Linux legacy /dev/ttyS* phantom serial ports; keep non-ttyS custom ports.
+            _ if p.port_name.starts_with("/dev/ttyS") => None,
+            _ => Some(UsbPortInfo {
                 port_name: p.port_name,
                 vid: None,
                 pid: None,
@@ -86,7 +88,7 @@ pub fn scan_usb_devices() -> Vec<UsbPortInfo> {
                 product: None,
                 serial_number: None,
                 is_ezcore_candidate: false,
-            },
+            }),
         })
         .collect();
 

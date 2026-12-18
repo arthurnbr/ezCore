@@ -288,8 +288,8 @@ fn active_link_str(link: ActiveLink) -> String {
 
 fn ble_state_str(code: u8) -> String {
     match code {
-        1 => "advertising".into(),
-        2 => "connected".into(),
+        1 => "connected".into(),
+        2 => "advertising".into(),
         3 => "pairing".into(),
         _ => "disconnected".into(),
     }

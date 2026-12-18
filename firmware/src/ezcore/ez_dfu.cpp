@@ -78,17 +78,22 @@ void configure_wake_pin() {
 }
 
 [[noreturn]] void enter_dfu(EzDfuMode mode) {
-    uint8_t magic = EZ_MAGIC_UF2_RESET;
-    switch (mode) {
-        case EzDfuMode::UsbUf2:       magic = EZ_MAGIC_UF2_RESET;        break;
-        case EzDfuMode::UsbSerialDfu: magic = EZ_MAGIC_SERIAL_DFU_RESET; break;
-        case EzDfuMode::BleOtaDfu:    magic = EZ_MAGIC_BLE_OTA_RESET;    break;
-    }
-    write_gpregret(magic);
 #if defined(ARDUINO) && (defined(NRF52_PLATFORM) || defined(NRF52840_XXAA))
     Serial.flush();
     delay(20);
+    switch (mode) {
+        case EzDfuMode::UsbUf2:       enterUf2Dfu();    break;
+        case EzDfuMode::UsbSerialDfu: enterSerialDfu(); break;
+        case EzDfuMode::BleOtaDfu:    enterOTADfu();    break;
+    }
+    // Fallback if enter*Dfu somehow returned
+    uint8_t magic = EZ_MAGIC_UF2_RESET;
+    if (mode == EzDfuMode::UsbSerialDfu) magic = EZ_MAGIC_SERIAL_DFU_RESET;
+    if (mode == EzDfuMode::BleOtaDfu)    magic = EZ_MAGIC_BLE_OTA_RESET;
+    write_gpregret(magic);
     NVIC_SystemReset();
+#else
+    (void)mode;
 #endif
     for (;;) {}
 }
