@@ -114,7 +114,17 @@ D_USER = 1.2                                # user side: the tag rides 0.57 over
 D_STRETCH = 40.0                            # slot = tag envelope stretched up (insertion path)
 D_RIM = 0.5                                 # slot rim round (0.8 fails on the lofted slot walls)
 D_SIDE, D_FRONT_WALL = 5.0, 2.6             # slab margin beside the slot, wall in front of the slot floor
-D_TOP_FLAT = 4.0                            # flat top between the lip and the front edge round
+LEVRE = "--levre" in sys.argv               # variant: thumb lip under the button (ezCORE_Dock_Levre_*)
+D_TOP_FLAT = 7.0 if LEVRE else 4.0          # flat top between the slot and the front edge round
+# Lip: the slot's front edge dips under the button so a thumb lying flat on the control
+# face reaches the cap. The pad (≈ 13 x 14) centred on the button (s 9.65) reaches s ≈ 3,
+# where the control face leaves its flat (back edge 3.0 x 2.5): the edge goes down to s 3.0
+# at x 0. Across x: full depth over the pill (±4.5), cos² blend over 5.0 on each side
+# (width 14 at half depth = 1.6 x the pill, 19 overall), tangent to the edge. Along y: the
+# dip rises back to the flat top with a cos² over the flat (hence 7.0 instead of 4.0).
+LEVRE_S = 3.0                               # edge height at x 0, along the tag from its pogo edge
+LEVRE_X = (4.5, 5.0)                        # full-depth half width, blend width
+LEVRE_EPS = 0.01                            # the dip surface crosses the top 0.01 above it: ~5° there, no tangent boolean
 D_WIRE = 3.5                                # plug tails -> jack body tip (4 wires folded)
 D_LID, FACE = 1.2, 1.0                      # bottom plate, top skin
 Z_D_LT = D_LID                              # lid top = ledge
@@ -404,15 +414,45 @@ def layout():
     return D_Y_FRONT
 
 
+def lip_cutter():
+    """Dock frame: the solid above the lip surface Z = H + eps - (dz + eps) c(x) r(y)."""
+    a, b = LEVRE_X
+    y2, z2 = to_dock(LEVRE_S, _T_USER)          # lowered edge on the slot's user face (x 0)
+    dz = H - z2
+    y_end = D_Y_FRONT - D_TOP_EDGE[0] - 0.2     # back to the flat top before the front round
+
+    def c(x):
+        u = abs(x)
+        return 1.0 if u <= a else (math.cos(math.pi / 2 * (u - a) / b) ** 2 if u < a + b else 0.0)
+
+    def r(y):
+        return 1.0 if y <= y2 else (math.cos(math.pi / 2 * (y - y2) / (y_end - y2)) ** 2 if y < y_end else 0.0)
+
+    xs = [-(a + b + 1) + i * (2 * (a + b + 1)) / 60 for i in range(61)]
+    ys = [Y_LIP - 3.0 + j * (y_end + 1.0 - Y_LIP + 3.0) / 40 for j in range(41)]
+    grid = [[V(x, y, H + LEVRE_EPS - (dz + LEVRE_EPS) * c(x) * r(y)) for x in xs] for y in ys]
+    f = cq.Face.makeSplineApprox(grid, tol=0.002)
+    return W(cq.Solid.extrudeLinear(f, cq.Vector(0, 0, dz + 3.0)))
+
+
 def dock():
     layout()
     place = lambda wp: moved(wp, TAG_PLACE)       # noqa: E731
-    body = dock_outer().cut(place(slot(0.0)))
+    body = dock_outer()
+    if LEVRE:
+        body = body.cut(lip_cutter())
+    cutter = place(slot(0.0))
+    body = body.cut(cutter)
 
     def on_rim(e):
         return all(abs(p.z - H) < 0.02 and abs(p.x) < ALT.A + D_GAP + 0.5 and -1.0 < -p.y < Y_LIP + 2.0
                    for p in (e.positionAt(i / 4) for i in range(5)))
-    body = W(body.val().fillet(D_RIM, [e for e in body.edges().vals() if on_rim(e)]))
+
+    def on_lip_rim(e):        # slot rim, flat top and dip: edges lying on the slot surface near the top
+        return all(H - 4.0 < p.z < H + 0.02 and abs(p.x) < ALT.A + D_GAP + 0.5 and -1.0 < -p.y < Y_LIP + 3.0
+                   and cutter.val().distance(cq.Vertex.makeVertex(p.x, p.y, p.z)) < 1e-3
+                   for p in (e.positionAt(i / 4) for i in range(5)))
+    body = W(body.val().fillet(D_RIM, [e for e in body.edges().vals() if (on_lip_rim if LEVRE else on_rim)(e)]))
 
     # cavity: under the top skin, behind / under the slot walls (1.2)
     with _dock_frame():
@@ -505,6 +545,9 @@ BOARD = MOVE * TAG_PLACE.inverse            # dock frame -> board STEP frame
 def build():
     """{variant: (parts in the board STEP frame, jack location in that frame)}"""
     d, dloc = dock()
+    if LEVRE:       # the lip variant only changes the dock
+        return {"Dock_Levre": ({PREFIX + k.replace("Dock_", "Dock_Levre_"): v.val().moved(BOARD) for k, v in d.items()},
+                               BOARD * dloc)}
     n, nloc = nomade()
     return {"Dock": ({PREFIX + k: v.val().moved(BOARD) for k, v in d.items()}, BOARD * dloc),
             "Nomade": ({PREFIX + k: v.val().moved(MOVE) for k, v in n.items()}, MOVE * nloc)}
@@ -571,7 +614,10 @@ def check(variant, parts, jloc):
     d = abs(nose_z - face_z)
     print(f"  plug nose z {nose_z:.3f} / J5 face z {face_z:.3f} : {d:.3f} mm")
     ok &= bool(j5) and d <= 0.05
-    if variant == "Dock":
+    if variant.startswith("Dock"):
+        if LEVRE:
+            print(f"  lip edge down to s {LEVRE_S:.2f} at x 0 (full depth |x| <= {LEVRE_X[0]:.1f}, "
+                  f"back to s {S_LIP:.2f} at |x| >= {sum(LEVRE_X):.1f})")
         print(f"  tilt {TILT:.0f} deg; rear wall to s {S_REAR:.2f}, lip at s {S_LIP:.2f} "
               f"(button cap from s {ALT.V5.BTN[1] - ALT.V5.CAP[1] / 2 - TAG_Y_EDGE:.2f})")
     else:
@@ -608,8 +654,8 @@ def render(built):
     plug_mats = ["black", "nickel", "nickel", "gold", "gold", "gold", "gold"]
     jack_mats = ["black", "nickel", "black", "gold", "gold"]
 
-    def shot(actors, d, zoom, size=(760, 560), up=(0, 0, 1)):
-        """Camera looking along -d, framed on the actors."""
+    def shot(actors, d, zoom, size=(760, 560), up=(0, 0, 1), focus=None):
+        """Camera looking along -d, framed on the actors (or aimed at `focus`, |d| away)."""
         pl = pv.Plotter(off_screen=True, window_size=size, lighting="none")
         pl.set_background(CARBONE, top=ARDOISE)
         for pos, inten in (((1, -1, 2), 0.9), ((-1.5, 1, 1), 0.45), ((0, 0, -2), 0.35), ((2, 2, 0.5), 0.3),
@@ -619,9 +665,12 @@ def render(built):
             col, met, rough = mat[key]
             pl.add_mesh(m.translate(off, inplace=False), color=col, pbr=True, metallic=met, roughness=rough,
                         smooth_shading=True, split_sharp_edges=True)
-        c = np.array(pl.bounds).reshape(3, 2).mean(axis=1)
+        c = np.array(pl.bounds).reshape(3, 2).mean(axis=1) if focus is None else np.array(focus)
         pl.camera_position = [c + np.array(d), c, up]
-        pl.reset_camera()
+        if focus is None:
+            pl.reset_camera()
+        else:
+            pl.reset_camera_clipping_range()
         pl.camera.zoom(zoom)
         pl.enable_anti_aliasing("ssaa")
         img = pl.screenshot(return_img=True)
@@ -631,7 +680,7 @@ def render(built):
     z0 = (0, 0, 0)
     for variant, (parts, jloc) in built.items():
         # dock: shown in the dock frame (desk horizontal); adapter: in the board frame
-        view = TAG_PLACE * MOVE.inverse if variant == "Dock" else cq.Location()
+        view = TAG_PLACE * MOVE.inverse if variant.startswith("Dock") else cq.Location()
         names = list(parts)
         body, bottom = mesh(parts[names[0]].moved(view)), mesh(parts[names[1]].moved(view))
         tag = [mesh(s.moved(view)) for p in TAG_FILES for s in import_solids(p)]
@@ -646,7 +695,16 @@ def render(built):
             return [(m, k, off_plug) for m, k in plug] + [(m, k, off_jack) for m, k in jack]
 
         mated = group(tag, "tag", z0) + [(body, "dock", z0), (bottom, "dock", z0)] + hw(z0, z0)
-        if variant == "Dock":
+        if variant == "Dock_Levre":
+            # the plain dock (last plain run) in the same view, for comparison
+            plain = [mesh(s.moved(view)) for n in ("Dock_Socle", "Dock_Fond")
+                     for s in import_solids(os.path.join(HERE, f"{PREFIX}{n}.step"))]
+            lip = (0.0, -(Y_LIP + 1.0), H - 1.0)        # cq coords of the lip, centre
+            views = [shot(mated, (70, -120, 75), 1.05),
+                     shot(group(tag, "tag", z0) + group(plain, "dock", z0) + hw(z0, z0), (70, -120, 75), 1.05),
+                     shot(mated, (22, -52, 34), 1.0, focus=lip),
+                     shot([(body, "dock", z0)] + hw(z0, z0), (45, -90, 85), 1.3)]
+        elif variant == "Dock":
             expl = group(tag, "tag", (0, 10, 42)) + [(body, "dock", z0), (bottom, "dock", (0, 0, -26))] \
                 + hw((0, 0, 20), (0, 32, 0))
             views = [shot(mated, (70, -120, 75), 1.05),

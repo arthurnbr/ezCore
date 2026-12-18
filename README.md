@@ -400,6 +400,12 @@ Pas de carte dans le dock.
   nez (0,57 de saillie, 1,2 de jeu côté utilisateur), puis les aimants le plaquent quand la
   fenêtre arrive en face. Le centre de gravité du tag tombe 1,8 mm derrière la paroi, au
   milieu de l'emprise : il ne bascule ni vers l'avant ni vers l'arrière.
+- **Variante à lèvre** (`gen_dock.py --levre` → `ezCORE_Dock_Levre_Socle` / `_Fond`,
+  `ezCORE_Dock_Levre.png`) : le bord avant de la fente plonge sous le bouton, de s 5,5 à
+  s 3,0 (2,3 mm plus bas), pleine profondeur sur la largeur de la pilule, raccords en cos²
+  (14 mm à mi-profondeur, 19 mm en tout), creux remontant au dessus plat sur 5,8 mm (plat
+  avant porté à 7 mm : 53,6 × 46,8 × 12,7). Le pouce à plat sur la face atteint la tête du
+  bouton ; il reste 2 × 12 mm de bord pleine hauteur, le tag reste tenu en bas.
 
 | z (mm, au-dessus du bureau) | |
 |---|---|
