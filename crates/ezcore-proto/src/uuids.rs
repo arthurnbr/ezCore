@@ -11,5 +11,13 @@ pub const NUS_TX_CHAR_UUID: &str = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";
 pub const BATTERY_SERVICE_UUID: &str = "0000180f-0000-1000-8000-00805f9b34fb";
 pub const BATTERY_LEVEL_CHAR_UUID: &str = "00002a19-0000-1000-8000-00805f9b34fb";
 
-/// Nordic BLE DFU Service (exposed by Adafruit nRF52 bootloader in OTA DFU mode).
+/// Nordic Secure BLE DFU Service (`0xFE59`).
 pub const NORDIC_DFU_SERVICE_UUID: &str = "0000fe59-0000-1000-8000-00805f9b34fb";
+pub const NORDIC_DFU_CONTROL_POINT_UUID: &str = "8ec90001-f315-4f60-9fb8-838830daea50";
+pub const NORDIC_DFU_PACKET_UUID: &str = "8ec90002-f315-4f60-9fb8-838830daea50";
+pub const NORDIC_DFU_BUTTONLESS_UUID: &str = "8ec90003-f315-4f60-9fb8-838830daea50";
+
+/// Adafruit / Nordic Legacy BLE DFU Service (`0x1530`, shipped on Seeed XIAO nRF52840 bootloader).
+pub const LEGACY_DFU_SERVICE_UUID: &str = "00001530-1212-efde-1523-785feabcd123";
+pub const LEGACY_DFU_CONTROL_POINT_UUID: &str = "00001531-1212-efde-1523-785feabcd123";
+pub const LEGACY_DFU_PACKET_UUID: &str = "00001532-1212-efde-1523-785feabcd123";

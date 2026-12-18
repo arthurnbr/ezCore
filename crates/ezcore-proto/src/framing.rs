@@ -111,17 +111,18 @@ mod tests {
     #[test]
     fn roundtrip_usb_frame() {
         let payload = [0xE0, 0x01, 0x02];
-        let encoded = encode_usb_frame(FrameDirection::HostToTag, &payload).unwrap();
+        let encoded = encode_usb_frame(FrameDirection::HostToTag, &payload).expect("encode");
         assert_eq!(encoded, [b'<', 3, 0, 0xE0, 0x01, 0x02]);
-        let (dir, decoded) = decode_usb_frame(&encoded).unwrap();
+        let (dir, decoded) = decode_usb_frame(&encoded).expect("decode");
         assert_eq!(dir, FrameDirection::HostToTag);
         assert_eq!(decoded, &payload);
     }
 
     #[test]
     fn streaming_decoder_handles_noise_and_split_chunks() {
-        let f1 = encode_usb_frame(FrameDirection::TagToHost, &[0x00]).unwrap();
-        let f2 = encode_usb_frame(FrameDirection::TagToHost, &[0xE0, 0xE1, 0x42]).unwrap();
+        let f1 = encode_usb_frame(FrameDirection::TagToHost, &[0x00]).expect("encode f1");
+        let f2 =
+            encode_usb_frame(FrameDirection::TagToHost, &[0xE0, 0xE1, 0x42]).expect("encode f2");
 
         let mut dec = FrameDecoder::new();
         dec.push(&[0xFF, 0x00]); // leading noise
@@ -130,11 +131,11 @@ mod tests {
         dec.push(&f1[2..]);
         dec.push(&f2);
 
-        let (d1, p1) = dec.next_frame().unwrap();
+        let (d1, p1) = dec.next_frame().expect("frame 1");
         assert_eq!(d1, FrameDirection::TagToHost);
         assert_eq!(p1, [0x00]);
 
-        let (d2, p2) = dec.next_frame().unwrap();
+        let (d2, p2) = dec.next_frame().expect("frame 2");
         assert_eq!(d2, FrameDirection::TagToHost);
         assert_eq!(p2, [0xE0, 0xE1, 0x42]);
         assert!(dec.next_frame().is_none());

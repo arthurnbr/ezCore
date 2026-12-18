@@ -3,11 +3,28 @@ name = "ezcore-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Shared cross-platform core for ezCORE (USB > BLE transport mux, session, OTA DFU)"
+description = "Shared cross-platform core for ezCORE (USB > BLE transport mux, MeshCore client, OTA DFU)"
+
+[features]
+default = ["usb", "ble"]
+usb = ["dep:serialport"]
+ble = ["dep:btleplug", "dep:uuid", "dep:futures"]
 
 [dependencies]
 ezcore-proto = { workspace = true }
 serde = { workspace = true }
+serde_json = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 async-trait = { workspace = true }
+tracing = { workspace = true }
+crc32fast = { workspace = true }
+zip = { workspace = true }
+hex = { workspace = true }
+serialport = { workspace = true, optional = true }
+btleplug = { workspace = true, optional = true }
+uuid = { workspace = true, optional = true }
+futures = { workspace = true, optional = true }
+
+[lints]
+workspace = true

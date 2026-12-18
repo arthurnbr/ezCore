@@ -1,0 +1,148 @@
+{
+  "version": 1,
+  "description": "Shared binary wire-protocol test vectors for ezCORE (Rust ezcore-proto <-> C++ firmware)",
+  "usb_frames": [
+    {
+      "name": "ez_get_caps_req_usb",
+      "direction": "host_to_tag",
+      "payload_hex": "e0",
+      "frame_hex": "3c0100e0"
+    },
+    {
+      "name": "ez_get_status_req_usb",
+      "direction": "host_to_tag",
+      "payload_hex": "e1",
+      "frame_hex": "3c0100e1"
+    },
+    {
+      "name": "resp_ok_usb",
+      "direction": "tag_to_host",
+      "payload_hex": "00",
+      "frame_hex": "3e010000"
+    },
+    {
+      "name": "ez_enter_dfu_ble_usb",
+      "direction": "host_to_tag",
+      "payload_hex": "e60200",
+      "frame_hex": "3c0300e60200"
+    }
+  ],
+  "ez_commands": [
+    {
+      "name": "get_caps",
+      "hex": "e0"
+    },
+    {
+      "name": "get_status",
+      "hex": "e1"
+    },
+    {
+      "name": "set_power_profile_watch",
+      "hex": "e201"
+    },
+    {
+      "name": "set_led_config_80pct",
+      "hex": "e3015001"
+    },
+    {
+      "name": "set_button_config",
+      "hex": "e40102"
+    },
+    {
+      "name": "ble_control_pairing_60s",
+      "hex": "e501"
+    },
+    {
+      "name": "enter_dfu_ble_safe",
+      "hex": "e60200"
+    },
+    {
+      "name": "enter_dfu_usb_serial_forced",
+      "hex": "e60101"
+    },
+    {
+      "name": "power_off",
+      "hex": "e7"
+    }
+  ],
+  "ez_responses": [
+    {
+      "name": "ez_caps_v5_v0_1_0",
+      "proto_ver": 1,
+      "hw_rev": 1,
+      "fw_major": 0,
+      "fw_minor": 1,
+      "fw_patch": 0,
+      "features_mask": 127,
+      "payload_hex": "e0e001010001007f000000"
+    },
+    {
+      "name": "ez_status_usb_charging",
+      "batt_mv": 4120,
+      "batt_pct": 92,
+      "power_flags": 7,
+      "ble_state": 1,
+      "unread_count": 3,
+      "active_transport": 2,
+      "payload_hex": "e0e118105c0701030002"
+    }
+  ],
+  "ez_events": [
+    {
+      "name": "usb_attached",
+      "payload_hex": "ef0100"
+    },
+    {
+      "name": "usb_detached",
+      "payload_hex": "ef0200"
+    },
+    {
+      "name": "button_double_click",
+      "payload_hex": "ef0302"
+    },
+    {
+      "name": "charge_started",
+      "payload_hex": "ef0401"
+    },
+    {
+      "name": "low_battery_12pct",
+      "payload_hex": "ef050c"
+    }
+  ],
+  "meshcore_frames": [
+    {
+      "name": "cmd_app_start_ezcore",
+      "hex": "0100000000000000657a434f5245"
+    },
+    {
+      "name": "cmd_send_self_advert_flood",
+      "hex": "0701"
+    },
+    {
+      "name": "cmd_sync_next_message",
+      "hex": "0a"
+    },
+    {
+      "name": "resp_batt_and_storage",
+      "batt_mv": 3980,
+      "used_kb": 16,
+      "total_kb": 512,
+      "payload_hex": "0c8c0f1000000000020000"
+    },
+    {
+      "name": "resp_sent_direct",
+      "is_flood": false,
+      "expected_ack": 305419896,
+      "est_timeout_ms": 1500,
+      "payload_hex": "060078563412dc050000"
+    },
+    {
+      "name": "push_msg_waiting",
+      "payload_hex": "83"
+    },
+    {
+      "name": "resp_err_low_batt",
+      "payload_hex": "0110"
+    }
+  ]
+}

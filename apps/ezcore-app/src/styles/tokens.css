@@ -1,0 +1,57 @@
+/* ezCORE Design Tokens — strictement dérivés de brand/BRANDING.md */
+
+@font-face {
+  font-family: "Archivo";
+  src: url("../assets/fonts/Archivo.ttf") format("truetype");
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* Palette ezCORE (thème sombre unique par défaut) */
+  --ez-carbone: #0a0a0b;
+  --ez-graphite: #151517;
+  --ez-ardoise: #2b2b2e;
+  --ez-cendre: #8e8d89;
+  --ez-givre: #ececea;
+  --ez-or-pogo: #c9a54c;
+
+  /* LED fonctionnelles (charge / état matériel uniquement, jamais couleur de marque) */
+  --ez-led-red: #d94c4c;
+  --ez-led-green: #4fb87a;
+
+  /* Surfaces & bordures dérivées */
+  --ez-surface-0: var(--ez-carbone);
+  --ez-surface-1: var(--ez-graphite);
+  --ez-surface-2: #1c1c1f;
+  --ez-border-subtle: rgba(43, 43, 46, 0.85);
+  --ez-border-strong: rgba(236, 236, 234, 0.18);
+  --ez-pogo-glow: rgba(201, 165, 76, 0.16);
+
+  /* Typographie (2 familles strictes : Archivo + IBM Plex Mono) */
+  --ez-font-sans: "Archivo", -apple-system, BlinkMacSystemFont, sans-serif;
+  --ez-font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Mouvement ezCORE */
+  --ez-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ez-duration-fast: 160ms;
+  --ez-duration-base: 280ms;
+  --ez-duration-chirp: 900ms;
+  --ez-duration-chirp-loop: 1600ms;
+
+  /* Géométrie */
+  --ez-radius-sm: 8px;
+  --ez-radius-md: 12px;
+  --ez-radius-lg: 16px;
+  --ez-radius-pill: 999px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --ez-duration-fast: 0ms;
+    --ez-duration-base: 0ms;
+    --ez-duration-chirp: 0ms;
+  }
+}

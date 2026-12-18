@@ -8,16 +8,22 @@ extern crate alloc;
 
 use alloc::vec::Vec;
 
-pub mod uuids;
 pub mod framing;
+pub mod meshcore;
 pub mod opcodes;
 pub mod types;
+pub mod uuids;
 
 pub use framing::{FrameDecoder, FrameDirection, decode_usb_frame, encode_usb_frame};
-pub use opcodes::{EzOpcode, MeshCoreCmd, MeshCoreResp};
+pub use meshcore::{
+    BattAndStorage, CHANNEL_NAME_SIZE, CHANNEL_SECRET_SIZE, ChannelInfo, ChannelMessage, Contact,
+    ContactMessage, DeviceInfo, IncomingFrame, MAX_PATH_SIZE, MeshCoreCommand, PUB_KEY_PREFIX_SIZE,
+    PUB_KEY_SIZE, SelfInfo, SendConfirmed, SentAck, TXT_TYPE_PLAIN,
+};
+pub use opcodes::{EzOpcode, MeshCoreCmd, MeshCoreErrCode, MeshCoreResp};
 pub use types::{
     ActiveTransport, BleControlAction, ButtonConfig, DfuMode, EzCapabilities, EzCommand, EzEvent,
-    EzStatus, HardwareRev, LedConfig, PowerFlags, PowerProfile, ProtoError,
+    EzFeatures, EzStatus, HardwareRev, LedConfig, PowerFlags, PowerProfile, ProtoError,
 };
 
 /// Maximum payload length in a single MeshCore / ezCORE frame.

@@ -1,4 +1,4 @@
-//! Strongly-typed payloads for ezCORE vendor extension commands and telemetry.
+//! Strongly-typed payloads for ezCORE vendor extension commands, responses, and push events.
 
 use alloc::vec;
 use alloc::vec::Vec;
@@ -12,6 +12,7 @@ pub enum ProtoError {
     InvalidLength(usize),
     UnknownOpcode(u8),
     InvalidEnumValue(u8),
+    InvalidUtf8,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,6 +42,19 @@ pub enum PowerProfile {
     BalancedWatch = 1,
     Eco = 2,
     DeepEco = 3,
+}
+
+impl TryFrom<u8> for PowerProfile {
+    type Error = ProtoError;
+    fn try_from(v: u8) -> Result<Self, Self::Error> {
+        match v {
+            0 => Ok(Self::Performance),
+            1 => Ok(Self::BalancedWatch),
+            2 => Ok(Self::Eco),
+            3 => Ok(Self::DeepEco),
+            _ => Err(ProtoError::InvalidEnumValue(v)),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,6 +102,19 @@ impl PowerFlags {
     }
 }
 
+/// Bitmask constants for [`EzCapabilities::features_mask`].
+pub struct EzFeatures;
+
+impl EzFeatures {
+    pub const BLE_WATCH_LOW_POWER: u32 = 1 << 0;
+    pub const USB_ARBITER: u32 = 1 << 1;
+    pub const BLE_OTA_DFU: u32 = 1 << 2;
+    pub const USB_SERIAL_DFU: u32 = 1 << 3;
+    pub const PWM_LEDS: u32 = 1 << 4;
+    pub const PERSISTENT_QUEUE: u32 = 1 << 5;
+    pub const HW_WATCHDOG: u32 = 1 << 6;
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[repr(u8)]
@@ -97,6 +124,18 @@ pub enum BleControlAction {
     ClearBonds = 2,
 }
 
+impl TryFrom<u8> for BleControlAction {
+    type Error = ProtoError;
+    fn try_from(v: u8) -> Result<Self, Self::Error> {
+        match v {
+            0 => Ok(Self::Disconnect),
+            1 => Ok(Self::EnterPairing60s),
+            2 => Ok(Self::ClearBonds),
+            _ => Err(ProtoError::InvalidEnumValue(v)),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[repr(u8)]
@@ -104,6 +143,18 @@ pub enum DfuMode {
     UsbUf2 = 0,
     UsbSerialDfu = 1,
     BleOtaDfu = 2,
+}
+
+impl TryFrom<u8> for DfuMode {
+    type Error = ProtoError;
+    fn try_from(v: u8) -> Result<Self, Self::Error> {
+        match v {
+            0 => Ok(Self::UsbUf2),
+            1 => Ok(Self::UsbSerialDfu),
+            2 => Ok(Self::BleOtaDfu),
+            _ => Err(ProtoError::InvalidEnumValue(v)),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -158,6 +209,15 @@ impl EzCapabilities {
         out.extend_from_slice(&self.features_mask.to_le_bytes());
         out
     }
+
+    /// Encode full Tag -> Host response frame payload (`[0xE0, 0xE0, ...]`).
+    pub fn to_response_payload(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(11);
+        out.push(EzOpcode::GetCaps as u8);
+        out.push(EzOpcode::GetCaps as u8);
+        out.extend_from_slice(&self.to_bytes());
+        out
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -197,6 +257,15 @@ impl EzStatus {
         out.push(self.active_transport as u8);
         out
     }
+
+    /// Encode full Tag -> Host response frame payload (`[0xE0, 0xE1, ...]`).
+    pub fn to_response_payload(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(10);
+        out.push(EzOpcode::GetCaps as u8);
+        out.push(EzOpcode::GetStatus as u8);
+        out.extend_from_slice(&self.to_bytes());
+        out
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -210,6 +279,7 @@ pub enum EzEvent {
 }
 
 impl EzEvent {
+    /// Decode event bytes following `[0xEF]`.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, ProtoError> {
         if bytes.len() < 2 {
             return Err(ProtoError::Truncated);
@@ -223,9 +293,21 @@ impl EzEvent {
             other => Err(ProtoError::InvalidEnumValue(other)),
         }
     }
+
+    /// Encode full Tag -> Host push payload (`[0xEF, event_id, arg]`).
+    pub fn to_push_payload(self) -> [u8; 3] {
+        match self {
+            Self::UsbAttached => [EzOpcode::PushEvent as u8, 1, 0],
+            Self::UsbDetached => [EzOpcode::PushEvent as u8, 2, 0],
+            Self::ButtonPressed(clicks) => [EzOpcode::PushEvent as u8, 3, clicks],
+            Self::ChargeChanged(charging) => [EzOpcode::PushEvent as u8, 4, u8::from(charging)],
+            Self::LowBattery(pct) => [EzOpcode::PushEvent as u8, 5, pct],
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum EzCommand {
     GetCaps,
     GetStatus,
@@ -266,6 +348,58 @@ impl EzCommand {
             Self::PowerOff => vec![EzOpcode::PowerOff as u8],
         }
     }
+
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, ProtoError> {
+        let Some(&op) = bytes.first() else {
+            return Err(ProtoError::Truncated);
+        };
+        match EzOpcode::try_from(op).map_err(ProtoError::UnknownOpcode)? {
+            EzOpcode::GetCaps => Ok(Self::GetCaps),
+            EzOpcode::GetStatus => Ok(Self::GetStatus),
+            EzOpcode::SetPowerProfile => {
+                if bytes.len() < 2 {
+                    return Err(ProtoError::Truncated);
+                }
+                Ok(Self::SetPowerProfile(PowerProfile::try_from(bytes[1])?))
+            }
+            EzOpcode::SetLedConfig => {
+                if bytes.len() < 4 {
+                    return Err(ProtoError::Truncated);
+                }
+                Ok(Self::SetLedConfig(LedConfig {
+                    enabled: bytes[1] != 0,
+                    brightness: bytes[2].min(100),
+                    unread_blink: bytes[3] != 0,
+                }))
+            }
+            EzOpcode::SetButtonConfig => {
+                if bytes.len() < 3 {
+                    return Err(ProtoError::Truncated);
+                }
+                Ok(Self::SetButtonConfig(ButtonConfig {
+                    double_click_action: bytes[1],
+                    triple_click_action: bytes[2],
+                }))
+            }
+            EzOpcode::BleControl => {
+                if bytes.len() < 2 {
+                    return Err(ProtoError::Truncated);
+                }
+                Ok(Self::BleControl(BleControlAction::try_from(bytes[1])?))
+            }
+            EzOpcode::EnterDfu => {
+                if bytes.len() < 3 {
+                    return Err(ProtoError::Truncated);
+                }
+                Ok(Self::EnterDfu {
+                    mode: DfuMode::try_from(bytes[1])?,
+                    force_low_batt: bytes[2] != 0,
+                })
+            }
+            EzOpcode::PowerOff => Ok(Self::PowerOff),
+            EzOpcode::PushEvent => Err(ProtoError::UnknownOpcode(op)),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -280,10 +414,13 @@ mod tests {
             fw_major: 0,
             fw_minor: 1,
             fw_patch: 0,
-            features_mask: 0x0000_000F,
+            features_mask: 0x0000_007F,
         };
         let bytes = caps.to_bytes();
-        assert_eq!(EzCapabilities::from_bytes(&bytes).unwrap(), caps);
+        assert_eq!(
+            EzCapabilities::from_bytes(&bytes).expect("valid caps"),
+            caps
+        );
     }
 
     #[test]
@@ -297,10 +434,38 @@ mod tests {
             active_transport: ActiveTransport::Usb,
         };
         let bytes = st.to_bytes();
-        let parsed = EzStatus::from_bytes(&bytes).unwrap();
+        let parsed = EzStatus::from_bytes(&bytes).expect("valid status");
         assert_eq!(parsed, st);
         assert!(parsed.power_flags.vbus_present());
         assert!(parsed.power_flags.usb_cdc_ready());
         assert!(!parsed.power_flags.charging());
+    }
+
+    #[test]
+    fn command_roundtrip() {
+        let cmds = [
+            EzCommand::GetCaps,
+            EzCommand::GetStatus,
+            EzCommand::SetPowerProfile(PowerProfile::BalancedWatch),
+            EzCommand::SetLedConfig(LedConfig {
+                enabled: true,
+                brightness: 80,
+                unread_blink: true,
+            }),
+            EzCommand::SetButtonConfig(ButtonConfig {
+                double_click_action: 1,
+                triple_click_action: 2,
+            }),
+            EzCommand::BleControl(BleControlAction::EnterPairing60s),
+            EzCommand::EnterDfu {
+                mode: DfuMode::BleOtaDfu,
+                force_low_batt: false,
+            },
+            EzCommand::PowerOff,
+        ];
+        for cmd in cmds {
+            let wire = cmd.to_bytes();
+            assert_eq!(EzCommand::from_bytes(&wire).expect("decode cmd"), cmd);
+        }
     }
 }

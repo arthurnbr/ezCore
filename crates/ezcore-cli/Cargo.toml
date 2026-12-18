@@ -3,7 +3,7 @@ name = "ezcore-cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Developer CLI for ezCORE (devkit & V5 testing, protocol inspection, DFU)"
+description = "Developer CLI for ezCORE (devkit & V5 testing, protocol inspection, chat, DFU/OTA)"
 
 [[bin]]
 name = "ezcore"
@@ -13,3 +13,11 @@ path = "src/main.rs"
 ezcore-proto = { workspace = true }
 ezcore-core = { workspace = true }
 tokio = { workspace = true }
+clap = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+hex = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true
