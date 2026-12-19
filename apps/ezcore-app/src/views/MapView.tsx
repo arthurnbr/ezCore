@@ -1,10 +1,12 @@
+import { ChirpMark } from "@/components/ChirpMark";
 import { formatRelativeSec, truncatePubKey } from "@/lib/bridge";
-import { EZ_SPRING, EZ_SPRING_SNAPPY, EZ_TRANSITION_FAST } from "@/lib/motion";
+import { EZ_EASE, EZ_SPRING, EZ_SPRING_SNAPPY, EZ_TRANSITION_FAST } from "@/lib/motion";
 import type { Contact, DeviceSnapshot } from "@/lib/types";
 import { Button, Card, Separator } from "@heroui/react";
 import {
   Clock,
   Crosshair,
+  Layers,
   MessageSquare,
   Minus,
   Plus,
@@ -30,6 +32,7 @@ export interface MapViewProps {
 }
 
 type NodeFilter = "all" | "companion" | "repeater";
+type MapStyleId = "dark" | "satellite" | "relief";
 
 interface GpsContact extends Contact {
   lat: number;
@@ -97,6 +100,93 @@ function createCircleRing(
 }
 
 const OPENFREEMAP_DARK_STYLE = "https://tiles.openfreemap.org/styles/dark";
+
+const MAP_STYLE_OPTIONS: { id: MapStyleId; label: string }[] = [
+  { id: "dark", label: "Sombre" },
+  { id: "satellite", label: "Satellite" },
+  { id: "relief", label: "Relief" },
+];
+
+function createSatelliteMapStyle(): StyleSpecification {
+  return {
+    version: 8,
+    sources: {
+      "esri-world-imagery": {
+        type: "raster",
+        tiles: [
+          "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+        ],
+        tileSize: 256,
+        maxzoom: 18,
+      },
+    },
+    layers: [
+      {
+        id: "background",
+        type: "background",
+        paint: {
+          "background-color": "#0A0A0B",
+        },
+      },
+      {
+        id: "esri-world-imagery-layer",
+        type: "raster",
+        source: "esri-world-imagery",
+        paint: {
+          "raster-brightness-max": 0.88,
+        },
+      },
+    ],
+  };
+}
+
+function createReliefMapStyle(): StyleSpecification {
+  return {
+    version: 8,
+    sources: {
+      opentopomap: {
+        type: "raster",
+        tiles: [
+          "https://a.tile.opentopomap.org/{z}/{x}/{y}.png",
+          "https://b.tile.opentopomap.org/{z}/{x}/{y}.png",
+          "https://c.tile.opentopomap.org/{z}/{x}/{y}.png",
+        ],
+        tileSize: 256,
+        maxzoom: 17,
+      },
+    },
+    layers: [
+      {
+        id: "background",
+        type: "background",
+        paint: {
+          "background-color": "#0A0A0B",
+        },
+      },
+      {
+        id: "opentopomap-layer",
+        type: "raster",
+        source: "opentopomap",
+        paint: {
+          "raster-brightness-max": 0.78,
+          "raster-contrast": 0.15,
+          "raster-saturation": -0.25,
+        },
+      },
+    ],
+  };
+}
+
+function resolveMapStyle(styleId: MapStyleId): string | StyleSpecification {
+  switch (styleId) {
+    case "satellite":
+      return createSatelliteMapStyle();
+    case "relief":
+      return createReliefMapStyle();
+    case "dark":
+      return OPENFREEMAP_DARK_STYLE;
+  }
+}
 
 function addMeshOverlayLayers(map: MapLibreMap): void {
   if (!map.getSource("mesh-halos")) {
@@ -307,11 +397,19 @@ export function MapView({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const markersRef = useRef<Marker[]>([]);
+  const settingsContainerRef = useRef<HTMLDivElement | null>(null);
+  const appliedStyleRef = useRef<MapStyleId>("dark");
 
   const [mapReady, setMapReady] = useState(false);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<NodeFilter>("all");
   const [selectedContactId, setSelectedContactId] = useState<string | null>(null);
+
+  const [mapStyle, setMapStyle] = useState<MapStyleId>("dark");
+  const [showHalos, setShowHalos] = useState(true);
+  const [showLinks, setShowLinks] = useState(true);
+  const [tilted3d, setTilted3d] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const selfCoords = useMemo<[number, number] | null>(() => {
     if (hasValidCoords(snapshot.node.lat, snapshot.node.lon)) {
@@ -374,7 +472,8 @@ export function MapView({
       maxZoom: 18,
       attributionControl: false,
       dragRotate: false,
-      pitchWithRotate: false,
+      pitchWithRotate: true,
+      touchPitch: false,
     });
 
     mapRef.current = map;
@@ -386,6 +485,7 @@ export function MapView({
 
     const handleMapClick = () => {
       setSelectedContactId(null);
+      setSettingsOpen(false);
     };
 
     const handleError = () => {
@@ -394,6 +494,7 @@ export function MapView({
         map.setStyle(createOfflineDarkMapStyle());
         map.once("style.load", () => {
           addMeshOverlayLayers(map);
+          syncGeoJsonRef.current();
           setMapReady(true);
         });
       }
@@ -425,10 +526,10 @@ export function MapView({
     };
   }, []);
 
-  // Update GeoJSON mesh links & LoRa range halos
-  useEffect(() => {
+  // Update GeoJSON mesh links, LoRa range halos, and layer visibility
+  const syncGeoJson = useCallback(() => {
     const map = mapRef.current;
-    if (!map || !mapReady) return;
+    if (!map) return;
 
     const linksSource = map.getSource("mesh-links") as GeoJSONSource | undefined;
     const halosSource = map.getSource("mesh-halos") as GeoJSONSource | undefined;
@@ -488,7 +589,79 @@ export function MapView({
         features: haloFeatures,
       });
     }
-  }, [filteredContacts, mapReady, selectedContactId, selfCoords]);
+
+    const haloVisibility = showHalos ? "visible" : "none";
+    const linkVisibility = showLinks ? "visible" : "none";
+
+    if (map.getLayer("mesh-halos-fill")) {
+      map.setLayoutProperty("mesh-halos-fill", "visibility", haloVisibility);
+    }
+    if (map.getLayer("mesh-halos-stroke")) {
+      map.setLayoutProperty("mesh-halos-stroke", "visibility", haloVisibility);
+    }
+    if (map.getLayer("mesh-links-direct")) {
+      map.setLayoutProperty("mesh-links-direct", "visibility", linkVisibility);
+    }
+    if (map.getLayer("mesh-links-multihop")) {
+      map.setLayoutProperty("mesh-links-multihop", "visibility", linkVisibility);
+    }
+  }, [filteredContacts, selectedContactId, selfCoords, showHalos, showLinks]);
+
+  const syncGeoJsonRef = useRef(syncGeoJson);
+  useEffect(() => {
+    syncGeoJsonRef.current = syncGeoJson;
+  }, [syncGeoJson]);
+
+  useEffect(() => {
+    if (!mapReady) return;
+    syncGeoJson();
+  }, [mapReady, syncGeoJson]);
+
+  // Switch basemap style and re-attach GeoJSON overlay layers cleanly
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    if (appliedStyleRef.current === mapStyle) return;
+
+    appliedStyleRef.current = mapStyle;
+
+    const handleStyleLoad = () => {
+      addMeshOverlayLayers(map);
+      syncGeoJsonRef.current();
+    };
+
+    map.once("style.load", handleStyleLoad);
+    map.setStyle(resolveMapStyle(mapStyle));
+
+    return () => {
+      map.off("style.load", handleStyleLoad);
+    };
+  }, [mapReady, mapStyle]);
+
+  // Close map settings dropdown on outside click or Escape
+  useEffect(() => {
+    if (!settingsOpen) return;
+
+    const handlePointerDown = (event: PointerEvent) => {
+      const container = settingsContainerRef.current;
+      if (container && !container.contains(event.target as Node)) {
+        setSettingsOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setSettingsOpen(false);
+      }
+    };
+
+    window.addEventListener("pointerdown", handlePointerDown);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", handlePointerDown);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [settingsOpen]);
 
   // Sync custom DOM markers
   useEffect(() => {
@@ -556,6 +729,23 @@ export function MapView({
     void onRefreshNetwork();
   };
 
+  const handleToggleTilted3d = () => {
+    const next = !tilted3d;
+    setTilted3d(next);
+    const map = mapRef.current;
+    if (!map) return;
+
+    if (next) {
+      map.dragRotate.enable();
+      map.touchPitch.enable();
+      map.easeTo({ pitch: 48, duration: 500 });
+    } else {
+      map.dragRotate.disable();
+      map.touchPitch.disable();
+      map.easeTo({ pitch: 0, bearing: 0, duration: 500 });
+    }
+  };
+
   const visibleCount = filteredContacts.length;
   const countLabel =
     visibleCount <= 1 ? `${visibleCount} nœud sur la carte` : `${visibleCount} nœuds sur la carte`;
@@ -575,6 +765,29 @@ export function MapView({
 
       {/* Full-bleed MapLibre GL canvas */}
       <div ref={containerRef} className="relative h-full w-full" />
+
+      {/* Full-bleed Map Loading Overlay */}
+      <AnimatePresence>
+        {!mapReady && (
+          <motion.div
+            key="map-loading-overlay"
+            initial={{ opacity: 1 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0, transition: { duration: 0.32, ease: EZ_EASE } }}
+            className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-carbone/95 backdrop-blur-sm"
+          >
+            <ChirpMark
+              mode="loading"
+              size={32}
+              className="text-givre"
+              label="Chargement de la carte"
+            />
+            <span className="font-mono text-xs tracking-wide text-cendre">
+              Chargement de la carte…
+            </span>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Top-left floating HUD bar */}
       <motion.div
@@ -652,55 +865,176 @@ export function MapView({
         </div>
       </motion.div>
 
-      {/* Bottom-right floating map controls */}
+      {/* Top-right floating map settings & controls */}
       <motion.div
-        initial={{ opacity: 0, y: 12, scale: 0.97 }}
+        ref={settingsContainerRef}
+        initial={{ opacity: 0, y: -10, scale: 0.97 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ ...EZ_SPRING, delay: 0.08 }}
-        className="absolute bottom-4 right-4 z-10 flex flex-col items-center gap-0.5 rounded-2xl border border-ardoise/90 bg-graphite/90 p-1 shadow-2xl backdrop-blur-xl"
+        className="absolute right-4 top-4 z-10 flex flex-col items-end"
       >
-        <Button
-          isIconOnly
-          size="sm"
-          variant="ghost"
-          aria-label="Zoomer"
-          onPress={handleZoomIn}
-          className="text-givre hover:bg-ardoise/70"
-        >
-          <Plus className="h-4 w-4" />
-        </Button>
-        <Button
-          isIconOnly
-          size="sm"
-          variant="ghost"
-          aria-label="Dézoomer"
-          onPress={handleZoomOut}
-          className="text-givre hover:bg-ardoise/70"
-        >
-          <Minus className="h-4 w-4" />
-        </Button>
-        <Separator className="my-0.5 w-5 bg-ardoise/90" />
-        <Button
-          isIconOnly
-          size="sm"
-          variant="ghost"
-          aria-label={`Recentrer sur ${snapshot.node.name}`}
-          onPress={handleRecenter}
-          className="text-pogo hover:bg-ardoise/70"
-        >
-          <Crosshair className="h-4 w-4" />
-        </Button>
-        <Button
-          isIconOnly
-          size="sm"
-          variant="ghost"
-          aria-label="Actualiser le réseau"
-          isDisabled={refreshingNetwork}
-          onPress={handleRefresh}
-          className="text-givre hover:bg-ardoise/70"
-        >
-          <RefreshCw className={`h-4 w-4 ${refreshingNetwork ? "animate-spin" : ""}`} />
-        </Button>
+        <div className="relative flex flex-col items-center gap-0.5 rounded-2xl border border-ardoise/90 bg-graphite/90 p-1 shadow-2xl backdrop-blur-xl">
+          <Button
+            isIconOnly
+            size="sm"
+            variant="ghost"
+            aria-label="Paramètres de la carte"
+            aria-expanded={settingsOpen}
+            onPress={() => setSettingsOpen((prev) => !prev)}
+            className={
+              settingsOpen
+                ? "bg-ardoise/80 text-pogo hover:bg-ardoise"
+                : "text-givre hover:bg-ardoise/70"
+            }
+          >
+            <Layers className="h-4 w-4" />
+          </Button>
+          <Separator className="my-0.5 w-5 bg-ardoise/90" />
+          <Button
+            isIconOnly
+            size="sm"
+            variant="ghost"
+            aria-label="Zoomer"
+            onPress={handleZoomIn}
+            className="text-givre hover:bg-ardoise/70"
+          >
+            <Plus className="h-4 w-4" />
+          </Button>
+          <Button
+            isIconOnly
+            size="sm"
+            variant="ghost"
+            aria-label="Dézoomer"
+            onPress={handleZoomOut}
+            className="text-givre hover:bg-ardoise/70"
+          >
+            <Minus className="h-4 w-4" />
+          </Button>
+          <Separator className="my-0.5 w-5 bg-ardoise/90" />
+          <Button
+            isIconOnly
+            size="sm"
+            variant="ghost"
+            aria-label={`Recentrer sur ${snapshot.node.name}`}
+            onPress={handleRecenter}
+            className="text-pogo hover:bg-ardoise/70"
+          >
+            <Crosshair className="h-4 w-4" />
+          </Button>
+          <Button
+            isIconOnly
+            size="sm"
+            variant="ghost"
+            aria-label="Actualiser le réseau"
+            isDisabled={refreshingNetwork}
+            onPress={handleRefresh}
+            className="text-givre hover:bg-ardoise/70"
+          >
+            <RefreshCw className={`h-4 w-4 ${refreshingNetwork ? "animate-spin" : ""}`} />
+          </Button>
+
+          {/* Animated Map Settings Popover */}
+          <AnimatePresence>
+            {settingsOpen && (
+              <motion.section
+                key="map-settings-popover"
+                aria-label="Paramètres de la carte"
+                initial={{ opacity: 0, x: 8, scale: 0.96 }}
+                animate={{ opacity: 1, x: 0, scale: 1, transition: EZ_SPRING_SNAPPY }}
+                exit={{ opacity: 0, x: 6, scale: 0.97, transition: EZ_TRANSITION_FAST }}
+                className="absolute right-[calc(100%+0.625rem)] top-0 w-64 max-w-[calc(100vw-5.5rem)] rounded-2xl border border-ardoise/90 bg-graphite/95 p-3.5 shadow-2xl backdrop-blur-xl"
+              >
+                <div className="flex flex-col gap-2">
+                  <span className="text-[10px] font-medium uppercase tracking-wider text-cendre">
+                    Fond de carte
+                  </span>
+                  <div className="grid grid-cols-3 gap-1 rounded-xl bg-carbone/80 p-1">
+                    {MAP_STYLE_OPTIONS.map((option) => {
+                      const active = mapStyle === option.id;
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setMapStyle(option.id)}
+                          className={`rounded-lg px-2 py-1.5 text-xs transition-colors ${
+                            active
+                              ? "bg-givre font-medium text-carbone shadow-sm"
+                              : "text-cendre hover:text-givre"
+                          }`}
+                        >
+                          {option.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <Separator className="my-3 bg-ardoise/90" />
+
+                <div className="flex flex-col gap-2">
+                  <span className="text-[10px] font-medium uppercase tracking-wider text-cendre">
+                    Calques
+                  </span>
+
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={showHalos}
+                    onClick={() => setShowHalos((prev) => !prev)}
+                    className="flex items-center justify-between rounded-xl px-2 py-1.5 text-left text-xs text-givre transition-colors hover:bg-ardoise/50"
+                  >
+                    <span>Halos LoRa</span>
+                    <span
+                      aria-hidden="true"
+                      className={`flex h-4 w-7 items-center rounded-full p-0.5 transition-colors ${
+                        showHalos ? "bg-pogo justify-end" : "bg-ardoise justify-start"
+                      }`}
+                    >
+                      <span className="h-3 w-3 rounded-full bg-carbone shadow-sm" />
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={showLinks}
+                    onClick={() => setShowLinks((prev) => !prev)}
+                    className="flex items-center justify-between rounded-xl px-2 py-1.5 text-left text-xs text-givre transition-colors hover:bg-ardoise/50"
+                  >
+                    <span>Liens mesh</span>
+                    <span
+                      aria-hidden="true"
+                      className={`flex h-4 w-7 items-center rounded-full p-0.5 transition-colors ${
+                        showLinks ? "bg-pogo justify-end" : "bg-ardoise justify-start"
+                      }`}
+                    >
+                      <span className="h-3 w-3 rounded-full bg-carbone shadow-sm" />
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={tilted3d}
+                    onClick={handleToggleTilted3d}
+                    className="flex items-center justify-between rounded-xl px-2 py-1.5 text-left text-xs text-givre transition-colors hover:bg-ardoise/50"
+                  >
+                    <span>Vue 3D inclinée</span>
+                    <span
+                      aria-hidden="true"
+                      className={`flex h-4 w-7 items-center rounded-full p-0.5 transition-colors ${
+                        tilted3d ? "bg-pogo justify-end" : "bg-ardoise justify-start"
+                      }`}
+                    >
+                      <span className="h-3 w-3 rounded-full bg-carbone shadow-sm" />
+                    </span>
+                  </button>
+                </div>
+              </motion.section>
+            )}
+          </AnimatePresence>
+        </div>
       </motion.div>
 
       {/* Bottom-left Floating Node Inspector Card */}

@@ -121,7 +121,6 @@ export function Traveler3DViewer({
 }: Traveler3DViewerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [loadState, setLoadState] = useState<"loading" | "ready" | "error">("loading");
-  const [isDragging, setIsDragging] = useState(false);
 
   const propsRef = useRef({
     cameraPreset,
@@ -135,9 +134,6 @@ export function Traveler3DViewer({
     interactive,
   });
 
-  const orbitResetRef = useRef<(() => void) | null>(null);
-  const prevPresetRef = useRef<TravelerCameraPreset>(cameraPreset);
-
   useEffect(() => {
     propsRef.current = {
       cameraPreset,
@@ -150,11 +146,6 @@ export function Traveler3DViewer({
       pulsing,
       interactive,
     };
-
-    if (prevPresetRef.current !== cameraPreset) {
-      prevPresetRef.current = cameraPreset;
-      orbitResetRef.current?.();
-    }
   }, [
     cameraPreset,
     docked,
@@ -206,7 +197,6 @@ export function Traveler3DViewer({
     canvas.style.width = "100%";
     canvas.style.height = "100%";
     canvas.style.display = "block";
-    canvas.style.touchAction = "none";
     container.appendChild(canvas);
 
     const handleContextLost = (event: Event) => {
@@ -273,76 +263,34 @@ export function Traveler3DViewer({
     let dockProgress = propsRef.current.docked ? 1 : 0;
     let redGlow = 0;
     let greenGlow = 0;
-    let autoYawOffset = 0;
 
-    // Interactive inertial orbit state
-    let pointerDown = false;
-    let activePointerId = -1;
-    let lastPointerX = 0;
-    let lastPointerY = 0;
-    let dragTheta = 0;
-    let dragPhi = 0;
-    let velTheta = 0;
-    let velPhi = 0;
-
-    orbitResetRef.current = () => {
-      dragTheta = 0;
-      dragPhi = 0;
-      velTheta = 0;
-      velPhi = 0;
-      autoYawOffset = 0;
-    };
-
-    const onPointerDown = (event: PointerEvent) => {
-      if (!propsRef.current.interactive) return;
-      if (event.button !== 0 && event.pointerType === "mouse") return;
-      pointerDown = true;
-      activePointerId = event.pointerId;
-      lastPointerX = event.clientX;
-      lastPointerY = event.clientY;
-      velTheta = 0;
-      velPhi = 0;
-      setIsDragging(true);
-      try {
-        canvas.setPointerCapture(event.pointerId);
-      } catch {
-        // Ignore capture failure on detached nodes
-      }
-    };
+    // Subtle mouse-position parallax state
+    let targetMouseYaw = 0;
+    let targetMousePitch = 0;
+    let mouseYaw = 0;
+    let mousePitch = 0;
 
     const onPointerMove = (event: PointerEvent) => {
-      if (!pointerDown || event.pointerId !== activePointerId) return;
-      const dx = event.clientX - lastPointerX;
-      const dy = event.clientY - lastPointerY;
-      lastPointerX = event.clientX;
-      lastPointerY = event.clientY;
-
-      const sensitivity = 0.0075;
-      const dTheta = -dx * sensitivity;
-      const dPhi = -dy * sensitivity;
-
-      dragTheta += dTheta;
-      dragPhi = clamp(dragPhi + dPhi, -0.85, 0.85);
-      velTheta = dTheta * 0.65;
-      velPhi = dPhi * 0.65;
-    };
-
-    const endPointer = (event: PointerEvent) => {
-      if (!pointerDown || event.pointerId !== activePointerId) return;
-      pointerDown = false;
-      activePointerId = -1;
-      setIsDragging(false);
-      try {
-        canvas.releasePointerCapture(event.pointerId);
-      } catch {
-        // Ignore
+      if (!propsRef.current.interactive || reducedMotion) {
+        targetMouseYaw = 0;
+        targetMousePitch = 0;
+        return;
       }
+      const rect = container.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const nx = clamp(((event.clientX - rect.left) / rect.width) * 2 - 1, -1, 1);
+      const ny = clamp(((event.clientY - rect.top) / rect.height) * 2 - 1, -1, 1);
+      targetMouseYaw = nx * 0.22;
+      targetMousePitch = -ny * 0.14;
     };
 
-    canvas.addEventListener("pointerdown", onPointerDown);
-    canvas.addEventListener("pointermove", onPointerMove);
-    canvas.addEventListener("pointerup", endPointer);
-    canvas.addEventListener("pointercancel", endPointer);
+    const onPointerLeave = () => {
+      targetMouseYaw = 0;
+      targetMousePitch = 0;
+    };
+
+    container.addEventListener("pointermove", onPointerMove);
+    container.addEventListener("pointerleave", onPointerLeave);
 
     // ResizeObserver
     const resizeObserver = new ResizeObserver((entries) => {
@@ -540,32 +488,18 @@ export function Traveler3DViewer({
       const dampFast = reducedMotion ? 1 : 1 - Math.exp(-9 * dt);
       const dampSmooth = reducedMotion ? 1 : 1 - Math.exp(-5.5 * dt);
 
-      // Inertial damping for interactive orbit
-      if (!pointerDown) {
-        dragTheta += velTheta;
-        dragPhi = clamp(dragPhi + velPhi, -0.85, 0.85);
-        const friction = Math.exp(-7 * dt);
-        velTheta *= friction;
-        velPhi *= friction;
-        if (Math.abs(velTheta) < 0.00005) velTheta = 0;
-        if (Math.abs(velPhi) < 0.00005) velPhi = 0;
+      // Smoothly damp mouse-position parallax offset
+      if (!props.interactive || reducedMotion) {
+        targetMouseYaw = 0;
+        targetMousePitch = 0;
       }
+      mouseYaw += (targetMouseYaw - mouseYaw) * dampSmooth;
+      mousePitch += (targetMousePitch - mousePitch) * dampSmooth;
 
-      // Gentle continuous yaw on connect/update when not actively dragging
-      if (!reducedMotion && !pointerDown) {
-        if (props.cameraPreset === "connect") {
-          autoYawOffset += dt * 0.22;
-        } else if (props.cameraPreset === "update") {
-          autoYawOffset += dt * 0.14;
-        } else {
-          autoYawOffset += shortestAngleDelta(autoYawOffset, 0) * dampSmooth;
-        }
-      }
-
-      // Smoothly interpolate camera spherical coordinates toward preset
+      // Smoothly interpolate camera spherical coordinates toward preset + subtle parallax
       const presetTarget = getPresetCamera(props.cameraPreset, props.docked);
-      const desiredTheta = presetTarget.theta + dragTheta + autoYawOffset;
-      const desiredPhi = clamp(presetTarget.phi + dragPhi, 0.38, Math.PI - 0.38);
+      const desiredTheta = presetTarget.theta + mouseYaw;
+      const desiredPhi = clamp(presetTarget.phi + mousePitch, 0.38, Math.PI - 0.38);
 
       currentCam.theta += shortestAngleDelta(currentCam.theta, desiredTheta) * dampSmooth;
       currentCam.phi += (desiredPhi - currentCam.phi) * dampSmooth;
@@ -581,13 +515,8 @@ export function Traveler3DViewer({
       );
       camera.lookAt(lookTarget);
 
-      // Subtle levitation + golden rim pulse on connect / update / pulsing
-      const isFloating =
-        !reducedMotion &&
-        (props.pulsing || props.cameraPreset === "connect" || props.cameraPreset === "update");
-      const targetFloatY = isFloating
-        ? Math.sin(elapsed * (props.pulsing ? 2.1 : 1.4)) * (props.pulsing ? 0.075 : 0.045)
-        : 0;
+      // Whisper-quiet breathing float + golden rim pulse on update / pulsing
+      const targetFloatY = reducedMotion ? 0 : Math.sin(elapsed * 1.1) * 0.025;
       stageGroup.position.y += (targetFloatY - stageGroup.position.y) * dampSmooth;
 
       const isRimPulsing = !reducedMotion && (props.pulsing || props.cameraPreset === "update");
@@ -666,10 +595,8 @@ export function Traveler3DViewer({
       resizeObserver.disconnect();
       motionMedia.removeEventListener("change", handleMotionChange);
       canvas.removeEventListener("webglcontextlost", handleContextLost);
-      canvas.removeEventListener("pointerdown", onPointerDown);
-      canvas.removeEventListener("pointermove", onPointerMove);
-      canvas.removeEventListener("pointerup", endPointer);
-      canvas.removeEventListener("pointercancel", endPointer);
+      container.removeEventListener("pointermove", onPointerMove);
+      container.removeEventListener("pointerleave", onPointerLeave);
 
       disposeObject3D(scene);
       envRT.dispose();
@@ -686,9 +613,7 @@ export function Traveler3DViewer({
 
   return (
     <div
-      className={`relative h-full w-full select-none overflow-hidden ${
-        interactive ? (isDragging ? "cursor-grabbing" : "cursor-grab") : "cursor-default"
-      } ${className}`}
+      className={`relative h-full w-full select-none overflow-hidden cursor-default ${className}`}
       aria-label="ezCORE Traveler 3D hardware preview"
     >
       {/* Calm dark studio radial frost backdrop glow */}

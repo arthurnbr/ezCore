@@ -2,13 +2,14 @@ import { EZ_SPRING, EZ_SPRING_SNAPPY } from "@/lib/motion";
 import type { AppSection, DeviceSnapshot } from "@/lib/types";
 import { Button, Kbd, Tooltip } from "@heroui/react";
 import {
+  Battery,
+  BatteryCharging,
   Compass,
   Cpu,
   MessageSquare,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
-  Zap,
 } from "lucide-react";
 import { motion } from "motion/react";
 import type { ReactNode } from "react";
@@ -52,15 +53,8 @@ export function AppShell({
     snapshot.contacts.reduce((sum, c) => sum + c.unreadCount, 0) +
     snapshot.channels.reduce((sum, ch) => sum + ch.unreadCount, 0);
 
-  const isUsb = status.activeLink === "usb";
-  const isBle = status.activeLink === "ble";
-  const linkLabel = isUsb ? "Dock USB" : isBle ? "Bluetooth 5" : "Hors ligne";
   const deviceLabel = node.name.trim() || "ezCORE Traveler";
   const battClamped = Math.max(0, Math.min(100, Math.round(status.battPct)));
-
-  const ringRadius = 14;
-  const ringCircumference = 2 * Math.PI * ringRadius;
-  const ringDashOffset = ringCircumference * (1 - battClamped / 100);
 
   return (
     <div className="flex h-full w-full overflow-hidden bg-carbone text-givre">
@@ -249,99 +243,61 @@ export function AppShell({
           })}
         </nav>
 
-        {/* Consolidated ezCORE Traveler status card */}
-        <div
-          className={`shrink-0 border-t border-ardoise/80 ${sidebarCollapsed ? "p-2.5" : "p-3"}`}
-        >
-          {sidebarCollapsed ? (
-            <Tooltip delay={250}>
-              <Tooltip.Trigger className="flex justify-center outline-none">
-                <button
-                  type="button"
-                  onClick={() => onSelectSection("device")}
-                  aria-label={`${deviceLabel} — ${linkLabel} · ${battClamped} %`}
-                  className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-ardoise/80 bg-carbone/80 transition-colors hover:border-givre/25"
-                >
-                  <svg viewBox="0 0 36 36" className="h-8 w-8 -rotate-90" aria-hidden="true">
-                    <circle
-                      cx="18"
-                      cy="18"
-                      r={ringRadius}
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      className="text-ardoise"
-                    />
-                    <circle
-                      cx="18"
-                      cy="18"
-                      r={ringRadius}
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeDasharray={ringCircumference}
-                      strokeDashoffset={ringDashOffset}
-                      className={
-                        status.powerFlags.charging
-                          ? "text-led-green"
-                          : battClamped < 15
-                            ? "text-led-red"
-                            : "text-givre/80"
-                      }
-                    />
-                  </svg>
-                  <span
-                    className={`absolute h-2 w-2 rounded-full ${
-                      isUsb ? "bg-pogo" : isBle ? "bg-givre/80" : "bg-cendre/50"
-                    }`}
-                  />
-                </button>
-              </Tooltip.Trigger>
-              <Tooltip.Content
-                placement="right"
-                offset={8}
-                className="rounded-lg border border-ardoise bg-graphite px-2.5 py-1.5 text-[11px] text-givre shadow-lg"
+        {/* Flat bottom device status link */}
+        {sidebarCollapsed ? (
+          <Tooltip delay={250}>
+            <Tooltip.Trigger className="w-full shrink-0 outline-none">
+              <button
+                type="button"
+                onClick={() => onSelectSection("device")}
+                aria-label={`${deviceLabel} — ${battClamped}%`}
+                className="flex w-full flex-col items-center justify-center gap-0.5 border-t border-ardoise/60 px-2 py-2.5 text-cendre transition-colors hover:bg-white/[0.03] hover:text-givre"
               >
-                <p className="font-medium text-givre">{deviceLabel}</p>
-                <p className="mt-0.5 font-mono text-[10px] text-cendre">
-                  {linkLabel} · {battClamped} %
-                </p>
-              </Tooltip.Content>
-            </Tooltip>
-          ) : (
-            <button
-              type="button"
-              onClick={() => onSelectSection("device")}
-              className={`w-full rounded-xl border p-3 text-left transition-colors ${
-                section === "device"
-                  ? "border-givre/25 bg-carbone"
-                  : "border-ardoise/80 bg-carbone/80 hover:border-givre/25"
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="truncate text-[13px] font-medium text-givre">{deviceLabel}</span>
-                <span
-                  className={`h-2 w-2 shrink-0 rounded-full ${
-                    isUsb ? "bg-pogo" : isBle ? "bg-givre/80" : "bg-cendre/50"
-                  }`}
-                  aria-label={linkLabel}
-                />
-              </div>
-
-              <div className="mt-1 flex items-center gap-1.5 font-mono text-[11px] text-cendre">
-                <span className="truncate">{linkLabel}</span>
-                <span aria-hidden="true">·</span>
-                <span className="inline-flex items-center gap-1 text-givre/90">
-                  {status.powerFlags.charging && (
-                    <Zap className="h-3 w-3 shrink-0 text-led-green" strokeWidth={2} />
-                  )}
-                  <span>{battClamped} %</span>
+                {status.powerFlags.charging ? (
+                  <BatteryCharging className="h-4 w-4 text-led-green" strokeWidth={1.75} />
+                ) : (
+                  <Battery
+                    className={`h-4 w-4 ${battClamped < 15 ? "text-led-red" : "text-cendre"}`}
+                    strokeWidth={1.75}
+                  />
+                )}
+                <span className="font-mono text-[10px] leading-none text-cendre">
+                  {battClamped}%
                 </span>
-              </div>
-            </button>
-          )}
-        </div>
+              </button>
+            </Tooltip.Trigger>
+            <Tooltip.Content
+              placement="right"
+              offset={8}
+              className="rounded-lg border border-ardoise bg-graphite px-2.5 py-1.5 text-[11px] text-givre shadow-lg"
+            >
+              <p className="font-medium text-givre">{deviceLabel}</p>
+              <p className="mt-0.5 font-mono text-[10px] text-cendre">{battClamped}%</p>
+            </Tooltip.Content>
+          </Tooltip>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onSelectSection("device")}
+            className="flex w-full shrink-0 items-center justify-between gap-2 border-t border-ardoise/60 px-3 py-3 text-left transition-colors hover:bg-white/[0.03]"
+          >
+            <span className="truncate text-[12.5px] font-medium text-givre">{deviceLabel}</span>
+            <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[11px] text-cendre">
+              {status.powerFlags.charging ? (
+                <BatteryCharging
+                  className="h-3.5 w-3.5 shrink-0 text-led-green"
+                  strokeWidth={1.75}
+                />
+              ) : (
+                <Battery
+                  className={`h-3.5 w-3.5 shrink-0 ${battClamped < 15 ? "text-led-red" : "text-cendre"}`}
+                  strokeWidth={1.75}
+                />
+              )}
+              <span>{battClamped}%</span>
+            </span>
+          </button>
+        )}
       </motion.aside>
 
       {/* Full-height main content area (no redundant top bar) */}

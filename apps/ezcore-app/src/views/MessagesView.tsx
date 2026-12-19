@@ -17,7 +17,6 @@ import {
   PanelLeftOpen,
   RefreshCw,
   Reply,
-  Search,
   SmilePlus,
   X,
 } from "lucide-react";
@@ -43,7 +42,7 @@ export interface MessagesViewProps {
     replyTo?: { id: string; preview: string; sender: string },
   ) => Promise<void>;
   onMarkConversationRead: (conversationId: string) => void;
-  onOpenCommandPalette: () => void;
+  onOpenCommandPalette?: () => void;
 }
 
 interface ReplyTarget {
@@ -128,9 +127,7 @@ export function MessagesView({
   onSendDirect,
   onSendChannel,
   onMarkConversationRead,
-  onOpenCommandPalette,
 }: MessagesViewProps) {
-  const [filter, setFilter] = useState("");
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [replyTo, setReplyTo] = useState<ReplyTarget | null>(null);
@@ -161,26 +158,11 @@ export function MessagesView({
     return null;
   }, [selectedConversationId, snapshot.contacts, snapshot.channels]);
 
-  const normalizedFilter = filter.trim().toLowerCase();
+  const channels = snapshot.channels;
 
-  const filteredChannels = useMemo(
-    () =>
-      snapshot.channels.filter(
-        (ch) => normalizedFilter === "" || ch.name.toLowerCase().includes(normalizedFilter),
-      ),
-    [snapshot.channels, normalizedFilter],
-  );
-
-  const filteredContacts = useMemo(
-    () =>
-      snapshot.contacts.filter(
-        (c) =>
-          c.nodeType !== "repeater" &&
-          (normalizedFilter === "" ||
-            c.name.toLowerCase().includes(normalizedFilter) ||
-            c.publicKeyHex.toLowerCase().includes(normalizedFilter)),
-      ),
-    [snapshot.contacts, normalizedFilter],
+  const contacts = useMemo(
+    () => snapshot.contacts.filter((c) => c.nodeType !== "repeater"),
+    [snapshot.contacts],
   );
 
   const activeContact = useMemo(
@@ -410,50 +392,16 @@ export function MessagesView({
             </div>
           </div>
 
-          {/* Subtle Inline Filter */}
-          <div className="px-3 pb-2.5">
-            <div className="relative flex items-center">
-              <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-cendre/70" />
-              <input
-                type="text"
-                value={filter}
-                onChange={(e) => setFilter(e.target.value)}
-                placeholder="Filtrer…"
-                aria-label="Filtrer les conversations"
-                className="w-full rounded-lg border border-ardoise/75 bg-carbone/80 py-1.5 pl-8 pr-11 text-[12.5px] text-givre placeholder:text-cendre/65 transition-colors focus:border-givre/30 focus:outline-none"
-              />
-              {filter ? (
-                <button
-                  type="button"
-                  onClick={() => setFilter("")}
-                  aria-label="Effacer le filtre"
-                  className="absolute right-2 rounded p-0.5 text-cendre hover:text-givre"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={onOpenCommandPalette}
-                  aria-label="Ouvrir la recherche rapide"
-                  className="absolute right-2 rounded border border-ardoise/80 bg-graphite/90 px-1.5 py-0.5 font-mono text-[10px] leading-none text-cendre/80 transition-colors hover:border-givre/30 hover:text-givre"
-                >
-                  ⌘K
-                </button>
-              )}
-            </div>
-          </div>
-
           {/* Channels & Contacts Lists */}
           <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
             {/* Canaux */}
-            {filteredChannels.length > 0 && (
+            {channels.length > 0 && (
               <div className="mb-3">
                 <p className="px-2.5 pb-1.5 pt-2 text-[10px] font-medium uppercase tracking-[0.08em] text-cendre/75">
                   Canaux
                 </p>
                 <div className="flex flex-col gap-0.5">
-                  {filteredChannels.map((ch) => {
+                  {channels.map((ch) => {
                     const id = `channel-${ch.index}`;
                     const isSelected = effectiveSelectedId === id;
                     const last = lastMessageByConversation.get(id);
@@ -516,11 +464,11 @@ export function MessagesView({
               <p className="px-2.5 pb-1.5 pt-2 text-[10px] font-medium uppercase tracking-[0.08em] text-cendre/75">
                 Contacts
               </p>
-              {filteredContacts.length === 0 ? (
+              {contacts.length === 0 ? (
                 <p className="px-2.5 py-3 text-[12px] text-cendre/75">Aucun contact trouvé.</p>
               ) : (
                 <div className="flex flex-col gap-0.5">
-                  {filteredContacts.map((contact) => {
+                  {contacts.map((contact) => {
                     const isSelected = effectiveSelectedId === contact.id;
                     const last = lastMessageByConversation.get(contact.id);
                     const timeLabel = last
@@ -650,17 +598,6 @@ export function MessagesView({
               <h2 className="text-[14px] text-cendre">Sélectionne une conversation</h2>
             )}
           </div>
-
-          <Button
-            size="sm"
-            variant="ghost"
-            aria-label="Rechercher (⌘K)"
-            onPress={onOpenCommandPalette}
-            className="h-7 gap-1.5 rounded-lg border border-ardoise/75 bg-graphite/50 px-2.5 text-[11.5px] text-cendre hover:border-givre/25 hover:bg-graphite hover:text-givre"
-          >
-            <Search className="h-3 w-3" />
-            <span className="font-mono text-[10.5px]">⌘K</span>
-          </Button>
         </header>
 
         {/* Message Stream */}

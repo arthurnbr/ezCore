@@ -303,13 +303,13 @@ export function DeviceView({
   const canSaveName = Boolean(trimmedDraft) && trimmedDraft !== node.name && !savingName;
 
   return (
-    <div className="h-full w-full overflow-y-auto bg-carbone px-5 py-6 sm:px-8">
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 pb-10">
+    <div className="h-full w-full overflow-y-auto bg-carbone px-6 pt-10 pb-14 sm:px-8 sm:pt-12 sm:pb-16">
+      <div className="mx-auto flex w-full max-w-[820px] flex-col gap-5">
         {/* Top Hero 3D Status Card — ALWAYS visible */}
         <section className="overflow-hidden rounded-2xl border border-ardoise/90 bg-graphite/70">
           <div className="grid grid-cols-1 sm:grid-cols-[1.15fr_1fr]">
             {/* Left/Center 3D Stage */}
-            <div className="group relative h-[248px] w-full overflow-hidden border-b border-ardoise/60 bg-carbone/50 sm:h-[260px] sm:border-b-0 sm:border-r">
+            <div className="relative h-[275px] w-full overflow-hidden border-b border-ardoise/60 bg-carbone/50 sm:h-[295px] sm:border-b-0 sm:border-r">
               <Traveler3DViewer
                 cameraPreset={cameraPreset}
                 docked={isDocked}
@@ -324,9 +324,6 @@ export function DeviceView({
                 interactive
                 className="h-full w-full"
               />
-              <span className="pointer-events-none absolute bottom-3 left-3.5 rounded-full border border-ardoise/70 bg-carbone/75 px-2.5 py-1 font-mono text-[10px] text-cendre opacity-0 backdrop-blur-sm transition-opacity duration-200 group-hover:opacity-100">
-                Glisser pour pivoter
-              </span>
             </div>
 
             {/* Right Status Summary */}
