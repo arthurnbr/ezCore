@@ -14,7 +14,7 @@ use ezcore_proto::{
     PowerProfile,
 };
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tokio::sync::{RwLock, mpsc};
 
@@ -1230,20 +1230,21 @@ fn spawn_event_bridge(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let mux = Arc::new(TransportMux::new());
-    let client = Arc::new(EzCoreClient::new(Arc::clone(&mux)));
-    let runtime = Arc::new(RwLock::new(SessionRuntime::default()));
-
-    let state = AppState {
-        mux,
-        client: Arc::clone(&client),
-        runtime: Arc::clone(&runtime),
-    };
-
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .manage(state)
-        .setup(move |app| {
+        .setup(|app| {
+            let mux = Arc::new(TransportMux::new());
+            let client = tauri::async_runtime::block_on(async {
+                Arc::new(EzCoreClient::new(Arc::clone(&mux)))
+            });
+            let runtime = Arc::new(RwLock::new(SessionRuntime::default()));
+
+            app.manage(AppState {
+                mux,
+                client: Arc::clone(&client),
+                runtime: Arc::clone(&runtime),
+            });
+
             spawn_event_bridge(
                 app.handle().clone(),
                 Arc::clone(&client),
