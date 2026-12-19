@@ -193,10 +193,12 @@ export function App() {
     setSyncing(true);
     try {
       const count = await bridge.syncMessages();
+      const fresh = await bridge.getSnapshot();
+      if (fresh) setSnapshot(fresh);
       notify(
         count > 0
           ? `${count} message${count > 1 ? "s" : ""} synchronisé${count > 1 ? "s" : ""}.`
-          : "File du tag à jour.",
+          : "Contacts, canaux et file à jour.",
       );
     } finally {
       setSyncing(false);

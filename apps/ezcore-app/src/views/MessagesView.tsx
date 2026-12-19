@@ -41,7 +41,9 @@ export function MessagesView({
   onSync,
   onMarkConversationRead,
 }: MessagesViewProps) {
-  const [tab, setTab] = useState<LeftTab>("direct");
+  const [tab, setTab] = useState<LeftTab>(() =>
+    snapshot.contacts.length > 0 ? "direct" : "channels",
+  );
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<string>(() => {
     return snapshot.contacts[0]?.id ?? "channel-0";

@@ -397,10 +397,11 @@ impl EzCoreClient {
         let mut channels = Vec::new();
         for idx in 0..max_channels {
             match self
-                .request_one(
+                .request_matching(
                     &MeshCoreCommand::GetChannel(idx).to_bytes(),
                     DEFAULT_CMD_TIMEOUT,
                     "ChannelInfo",
+                    |f| matches!(f, IncomingFrame::ChannelInfo(_) | IncomingFrame::Err(_)),
                 )
                 .await
             {

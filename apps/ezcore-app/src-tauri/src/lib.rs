@@ -478,7 +478,7 @@ async fn build_snapshot(state: &AppState) -> DeviceSnapshotDto {
         })
         .collect();
 
-    let channels = snap
+    let mut channels: Vec<ChannelDto> = snap
         .channels
         .iter()
         .map(|ch| ChannelDto {
@@ -489,6 +489,15 @@ async fn build_snapshot(state: &AppState) -> DeviceSnapshotDto {
             encrypted: ch.secret.iter().any(|&b| b != 0),
         })
         .collect();
+    if channels.is_empty() && connected {
+        channels.push(ChannelDto {
+            index: 0,
+            name: "Public".into(),
+            unread_count: 0,
+            member_count: None,
+            encrypted: true,
+        });
+    }
 
     let status = status_to_dto(
         snap.ez_status.as_ref(),
@@ -686,6 +695,8 @@ async fn get_snapshot(state: State<'_, AppState>) -> Result<Option<DeviceSnapsho
 
 #[tauri::command]
 async fn sync_messages(state: State<'_, AppState>) -> Result<usize, String> {
+    let _ = state.client.sync_contacts().await;
+    let _ = state.client.sync_channels(8).await;
     let synced = state
         .client
         .sync_offline_messages()
@@ -1221,6 +1232,73 @@ fn spawn_event_bridge(
                 }
                 ClientEvent::OtaProgress(p) => {
                     let _ = app.emit(EV_OTA_PROGRESS, ota_progress_to_dto(&p));
+                }
+                ClientEvent::MessagesWaiting => {
+                    // Auto-drain incoming LoRa messages on PUSH_MSG_WAITING (0x83)
+                    let client_bg = Arc::clone(&client);
+                    let rt_bg = Arc::clone(&runtime);
+                    let app_bg = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        if let Ok(synced) = client_bg.sync_offline_messages().await {
+                            for msg in synced {
+                                let mut rt = rt_bg.write().await;
+                                let seq = rt.next_msg_seq;
+                                rt.next_msg_seq += 1;
+                                let dto = match msg {
+                                    SyncedMessage::Contact(m) => {
+                                        let prefix = hex::encode(m.pub_key_prefix);
+                                        ChatMessageDto {
+                                            id: format!("live-{seq}"),
+                                            conversation_id: prefix.clone(),
+                                            conversation_kind: "direct".into(),
+                                            sender_name: prefix.clone(),
+                                            sender_pub_key_prefix: Some(prefix),
+                                            outgoing: false,
+                                            text: m.text,
+                                            timestamp_ms: u64::from(m.sender_timestamp) * 1000,
+                                            delivery: None,
+                                            ack_rtt_ms: None,
+                                            snr: m.snr_x4.map(|s| f32::from(s) / 4.0),
+                                            hops: if m.path_len == 0xFF {
+                                                None
+                                            } else {
+                                                Some(m.path_len)
+                                            },
+                                            synced_from_offline_queue: None,
+                                        }
+                                    }
+                                    SyncedMessage::Channel(m) => ChatMessageDto {
+                                        id: format!("live-ch-{seq}"),
+                                        conversation_id: format!("channel-{}", m.channel_idx),
+                                        conversation_kind: "channel".into(),
+                                        sender_name: format!("Canal #{}", m.channel_idx),
+                                        sender_pub_key_prefix: None,
+                                        outgoing: false,
+                                        text: m.text,
+                                        timestamp_ms: u64::from(m.timestamp) * 1000,
+                                        delivery: None,
+                                        ack_rtt_ms: None,
+                                        snr: m.snr_x4.map(|s| f32::from(s) / 4.0),
+                                        hops: if m.path_len == 0xFF {
+                                            None
+                                        } else {
+                                            Some(m.path_len)
+                                        },
+                                        synced_from_offline_queue: None,
+                                    },
+                                };
+                                rt.messages.push(dto.clone());
+                                drop(rt);
+                                let _ = app_bg.emit(EV_MESSAGE_RECEIVED, dto);
+                            }
+                        }
+                    });
+                }
+                ClientEvent::AdvertReceived(_) => {
+                    let client_bg = Arc::clone(&client);
+                    tauri::async_runtime::spawn(async move {
+                        let _ = client_bg.sync_contacts().await;
+                    });
                 }
                 _ => {}
             }
