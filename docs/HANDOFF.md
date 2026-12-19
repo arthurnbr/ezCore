@@ -1,8 +1,42 @@
-# HANDOFF — Reprise du développement logiciel & firmware ezCORE
+# HANDOFF — Reprise du développement ezCORE (V1 validée → Focus Apps)
 
-> **Date** : 2026-12-18  
-> **Branche** : `main` (base `6e945db` + specs et scaffolds non commités à commiter/pusher avant de changer de machine)  
-> **Objectif de ce document** : permettre à une autre machine (et à une nouvelle session d'agent) de reprendre immédiatement les tests matériels sur le kit de dev Seeed + breadboard, puis le développement firmware, Rust core et app Tauri v2 sans aucune perte de contexte.
+> **Date** : 2026-12-19  
+> **Branche** : `main` (synchronisée avec `origin/main`)  
+> **Objectif de ce document** : permettre à une autre machine (Omarchy / workstation) et à une nouvelle session d'agent de reprendre immédiatement le chantier **Apps** (Desktop Tauri v2, Mobile iOS/Android, Web/PWA, polish UX/features) sur une **V1 Firmware + Core Rust déjà validée de bout en bout sur silicium réel**.
+
+---
+
+## 0. État V1 validé sur matériel réel (2026-12-19)
+
+Tout le socle **Firmware + Protocole + Core Rust + CLI + App Desktop V1** est implémenté, testé et flashé sur le kit **Seeed XIAO nRF52840 + Wio-SX1262 DevKit** :
+
+### Validations automatisées & matérielles passées
+- **Workspace Rust** (`cargo test --workspace` : **28/28**, `clippy -D warnings` : **0 warning**, `rustfmt` OK) :
+  - `crates/ezcore-proto` : protocole MeshCore Companion + extensions vendor `0xE0..0xEF` + `CMD_SET_RADIO_PARAMS (0x0B)` + `CMD_GET_STATS (0x38)`, validé contre `protocol/test_vectors.json`.
+  - `crates/ezcore-core` : `UsbSerialTransport`, `BleNusTransport` (`btleplug`), `TransportMux` (**priorité USB > BLE**), `EzCoreClient` (auto-détection ezCORE vs MeshCore standard), moteur OTA DFU complet (**USB Serial DFU + UF2 + BLE Legacy `0x1530` & Secure `0xFE59`** + garde batterie ≥ 25 %).
+  - `crates/ezcore-cli` : `scan`, `status`, `advert`, `chat`, `config`, `dfu`, `ota`, `inspect`.
+- **Firmware PlatformIO** (`firmware/`, `pio test -e native` : **8/8** sur `protocol/test_vectors.json`, builds `ezcore_devkit` & `ezcore_v5` OK — RAM 47,8 %, Flash 45,1 %) :
+  - Socle upstream MeshCore `0ec9083` vendored proprement dans `firmware/upstream/meshcore/` + couche propriétaire `firmware/src/ezcore/`.
+  - `NRF_WDT` 30 s, arbitrage **USB > BLE** (`EzDualTransportInterface`), BLE BAS `0x180F` + `BLEDfu`, file circulaire LittleFS 64 trames (`EzQueue`), machine à états bouton `SW1` + PWM LED `D1`/`D2`, `ENABLE_ADVERT_ON_BOOT=0`, défaut radio **EU/FR Narrow (`869.618 MHz / 62.5 kHz / SF8 / CR8 / 22 dBm`)**.
+  - `post_build_ota.py` génère `.hex`, `.uf2`, `_dfu.zip` et `manifest.json` dans `firmware/dist/`.
+  - **Magic BLE OTA Adafruit nRF52840 vérifié** : **`0xA8`** (`enterOTADfu()`), flash OTA sans fil complet validé sur carte réelle (319 716 octets via `AdaDFU 0x1530`, CRC OK, reboot & reconnexion auto).
+  - **Pinout LoRa vérifié au désassembleur & comparé au firmware MeshCore officiel** (`Xiao_nrf52_companion_radio_ble`) : 100 % identique (`D1=DIO1`, `D2=RST`, `D3=BUSY`, `D4=NSS`, `D5=RF_SW`, `D8..D10=SPI`). La carte DevKit est re-flashée avec **`ezcore_devkit`** prêt à l'emploi.
+- **App Desktop Tauri v2** (`apps/ezcore-app/`, `npm run typecheck && lint && build` : **0 erreur/warning**) :
+  - Stack : **React 19 + TypeScript strict + Tailwind v4 + Radix UI + Motion + Biome**, design tokens strictement alignés sur [`brand/BRANDING.md`](../brand/BRANDING.md) (`Carbone #0A0A0B`, `Graphite #151517`, `Ardoise #2B2B2E`, `Cendre #8E8D89`, `Givre #ECECEA`, `Or pogo #C9A54C` chirurgical, **Archivo** + **IBM Plex Mono**, signe **Chirp** animé).
+  - Backend Tauri v2 (`src-tauri/src/lib.rs`) : 17 commandes IPC + 6 événements temps réel reliés à `ezcore-core`.
+  - Écrans V1 fonctionnels : `ConnectView`, `MessagesView` (défaut sur `#Public` si 0 contact, auto-drain `PUSH_MSG_WAITING`), `DeviceView` (batterie, dock, profil énergie, LED/bouton, presets LoRa 1 clic + télémétrie RF live `Bruit RF` / `RX` / `TX`), `OtaView` (USB/BLE/UF2).
+
+### Prochain chantier prioritaire : **Focus Apps**
+1. **Desktop App (`apps/ezcore-app`) — Polish produit & features V1.5/V2** :
+   - Persistance locale de l'historique des messages/contacts/canaux (SQLite ou IndexedDB/Tauri Store), recherche, notifications natives OS, gestion complète des canaux privés (ajout/partage PSK/QR code) et découverte de nœuds (`Zero-Hop DISCOVER_REQ` `0x37`/`0x80` avec affichage RSSI/SNR des répéteurs voisins).
+   - Carte des nœuds reçus (position lat/lon des adverts) & graphe de routage / trace path (`CMD_SEND_TRACE_PATH`).
+   - Raffinement UX/animations, raccourcis clavier, packaging distribuable (AppImage/deb/pacman, macOS `.dmg`, Windows `.msi`).
+2. **Mobile (`iOS` / `Android`) & Web/PWA** :
+   - Initialiser Tauri v2 Mobile (`npm run tauri android init` / `ios init`) avec transport BLE natif (background BLE + notifications locales).
+   - Mode Web/PWA (Web Bluetooth + Web Serial sur Chromium) partageant les mêmes composants UI et le codec `ezcore-proto` compilé en WASM.
+3. **Validation hardware restante (quand breadboard / PCB V5 / 2e nœud disponibles)** :
+   - Tester `ezcore_v5` sur breadboard (LED `D6`/`D7`, bouton `SW1`, mode charge seule sur dock).
+   - Test RF point-à-point avec un 2e module LoRa (ou test extérieur en vue dégagée vers La Défense/Paris).
 
 ---
 
