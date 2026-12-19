@@ -175,7 +175,7 @@ export function App() {
         if (ev.kind === "low_batt") {
           notify(`Batterie faible (${ev.arg} %) — pose ton Traveler sur son dock.`);
         } else if (ev.kind === "button_pressed") {
-          notify("Bouton SW1 pressé sur ton ezCORE Traveler.");
+          notify("Bouton pressé sur ton ezCORE Traveler.");
         }
       },
     });
@@ -381,7 +381,7 @@ export function App() {
   const handleSetButtonConfig = async (buttonConfig: ButtonConfig) => {
     setSnapshot((prev) => (prev ? { ...prev, buttonConfig } : prev));
     await bridge.setButtonConfig(buttonConfig);
-    notify("Gestes SW1 mis à jour.");
+    notify("Gestes du bouton mis à jour.");
   };
 
   const handleBleControl = async (action: BleControlAction) => {

@@ -423,7 +423,7 @@ export function DeviceView({
             <p className="text-[13px] font-medium text-givre">Mode MeshCore standard</p>
             <p className="mt-1 text-[12px] leading-relaxed text-cendre">
               Ce nœud n&apos;expose pas les extensions matérielles ezCORE. La messagerie et la radio
-              fonctionnent normalement ; les réglages LED, bouton SW1 et profils d&apos;énergie sont
+              fonctionnent normalement ; les réglages LED, bouton et profils d&apos;énergie sont
               désactivés.
             </p>
           </div>
@@ -614,7 +614,7 @@ export function DeviceView({
                           Éteindre le tag (System OFF)
                         </p>
                         <p className="mt-0.5 text-[12px] text-cendre">
-                          Veille profonde (~5 µA). Réveil par appui court sur SW1.
+                          Veille profonde (~5 µA). Réveil par appui court sur le bouton.
                         </p>
                       </div>
                       <Button
@@ -991,17 +991,17 @@ export function DeviceView({
                     </div>
                   </div>
 
-                  {/* SW1 Button gestures */}
+                  {/* Gestes du bouton principal */}
                   <div className="overflow-hidden rounded-2xl border border-ardoise/80 bg-graphite/50 divide-y divide-ardoise/60">
                     <ButtonActionRow
-                      label="Double-clic SW1"
+                      label="Double-clic"
                       value={buttonConfig.doubleClick}
                       onChange={(doubleClick) =>
                         void onSetButtonConfig({ ...buttonConfig, doubleClick })
                       }
                     />
                     <ButtonActionRow
-                      label="Triple-clic SW1"
+                      label="Triple-clic"
                       value={buttonConfig.tripleClick}
                       onChange={(tripleClick) =>
                         void onSetButtonConfig({ ...buttonConfig, tripleClick })
@@ -1185,7 +1185,7 @@ export function DeviceView({
         open={confirmClearBonds}
         onOpenChange={setConfirmClearBonds}
         title="Effacer les appairages BLE"
-        description="Tous les téléphones et ordinateurs appairés seront effacés de la mémoire du tag. Tu devras réappairer ton appareil via un appui de 2 s sur SW1."
+        description="Tous les téléphones et ordinateurs appairés seront effacés de la mémoire du tag. Tu devras réappairer ton appareil via un appui de 2 s sur le bouton principal."
         confirmLabel="Effacer les appairages"
         destructive
         onConfirm={() => void onBleControl("clear_bonds")}
@@ -1195,7 +1195,7 @@ export function DeviceView({
         open={confirmPowerOff}
         onOpenChange={setConfirmPowerOff}
         title="Éteindre le tag"
-        description="Le tag passe en veille profonde System OFF (~5 µA). La radio LoRa et le Bluetooth sont coupés jusqu'au prochain appui court sur SW1."
+        description="Le tag passe en veille profonde System OFF (~5 µA). La radio LoRa et le Bluetooth sont coupés jusqu'au prochain appui court sur le bouton principal."
         confirmLabel="Éteindre maintenant"
         destructive
         onConfirm={() => void onPowerOff()}

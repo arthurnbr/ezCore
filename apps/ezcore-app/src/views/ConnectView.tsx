@@ -217,8 +217,8 @@ export function ConnectView({
                     <div className="min-w-0">
                       <p className="text-[13px] font-medium text-givre">Bluetooth</p>
                       <p className="mt-0.5 text-[12px] leading-relaxed text-cendre">
-                        Maintiens le bouton SW1 pendant 2 secondes jusqu&apos;au clignotement, puis
-                        relance la recherche.
+                        Maintiens le bouton principal pendant 2 secondes jusqu&apos;au clignotement,
+                        puis relance la recherche.
                       </p>
                     </div>
                   </li>
