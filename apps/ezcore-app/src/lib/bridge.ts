@@ -211,6 +211,16 @@ class EzCoreBridge {
     await this.invokeTauri<void>("set_advert_name", { name });
   }
 
+  public async setRadioParams(
+    freqKhz: number,
+    bwHz: number,
+    sf: number,
+    cr: number,
+  ): Promise<DeviceSnapshot | null> {
+    if (this.demoMode) return this.simulator.getSnapshot();
+    return this.invokeTauri<DeviceSnapshot>("set_radio_params", { freqKhz, bwHz, sf, cr });
+  }
+
   public async setPowerProfile(profile: PowerProfile): Promise<void> {
     if (this.demoMode) return this.simulator.setPowerProfile(profile);
     await this.invokeTauri<void>("set_power_profile", { profile });

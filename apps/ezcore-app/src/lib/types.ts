@@ -79,7 +79,54 @@ export interface RadioConfig {
   codingRate: number;
   txPowerDbm: number;
   presetLabel: string;
+  noiseFloorDbm?: number;
+  rxPackets?: number;
+  txPackets?: number;
 }
+
+export interface RadioPreset {
+  id: string;
+  label: string;
+  freqKhz: number;
+  bwHz: number;
+  sf: number;
+  cr: number;
+}
+
+export const RADIO_PRESETS: RadioPreset[] = [
+  {
+    id: "eu_narrow_cr8",
+    label: "EU/UK Narrow · 869.618 · 62.5 kHz · SF8 · CR8 (France)",
+    freqKhz: 869618,
+    bwHz: 62500,
+    sf: 8,
+    cr: 8,
+  },
+  {
+    id: "eu_narrow_cr5",
+    label: "EU/UK Narrow · 869.618 · 62.5 kHz · SF8 · CR5",
+    freqKhz: 869618,
+    bwHz: 62500,
+    sf: 8,
+    cr: 5,
+  },
+  {
+    id: "eu_wide",
+    label: "EU/UK Wide · 869.525 · 250 kHz · SF11 · CR5",
+    freqKhz: 869525,
+    bwHz: 250000,
+    sf: 11,
+    cr: 5,
+  },
+  {
+    id: "us_narrow",
+    label: "US/CA Narrow · 910.525 · 62.5 kHz · SF7 · CR5",
+    freqKhz: 910525,
+    bwHz: 62500,
+    sf: 7,
+    cr: 5,
+  },
+];
 
 export interface NodeInfo {
   name: string;

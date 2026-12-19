@@ -11,7 +11,7 @@ use ezcore_proto::{
     BattAndStorage, BleControlAction, ButtonConfig, ChannelInfo, ChannelMessage, Contact,
     ContactMessage, DeviceInfo, DfuMode, EzCapabilities, EzCommand, EzEvent, EzStatus,
     IncomingFrame, LedConfig, MeshCoreCommand, MeshCoreErrCode, PUB_KEY_PREFIX_SIZE, PUB_KEY_SIZE,
-    PowerProfile, SelfInfo, SendConfirmed, SentAck, TXT_TYPE_PLAIN,
+    PacketStats, PowerProfile, RadioStats, SelfInfo, SendConfirmed, SentAck, TXT_TYPE_PLAIN,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -542,6 +542,73 @@ impl EzCoreClient {
             si.node_name = name.to_string();
         }
         Ok(())
+    }
+
+    /// Update LoRa radio parameters (`CMD_SET_RADIO_PARAMS`, persisted in flash).
+    pub async fn set_radio_params(
+        &self,
+        freq_khz: u32,
+        bw_hz: u32,
+        sf: u8,
+        cr: u8,
+    ) -> Result<(), ClientError> {
+        self.expect_ok(
+            &MeshCoreCommand::SetRadioParams {
+                freq_khz,
+                bw_hz,
+                sf,
+                cr,
+            }
+            .to_bytes(),
+            DEFAULT_CMD_TIMEOUT,
+            "SetRadioParams",
+        )
+        .await?;
+        if let Some(si) = self.shared.state.write().await.self_info.as_mut() {
+            si.freq_khz = freq_khz;
+            si.bw_hz = bw_hz;
+            si.sf = sf;
+            si.cr = cr;
+        }
+        Ok(())
+    }
+
+    /// Query live SX1262 RF stats (`CMD_GET_STATS(1)` -> noise floor dBm, last RSSI/SNR, airtime).
+    pub async fn get_radio_stats(&self) -> Result<RadioStats, ClientError> {
+        match self
+            .request_matching(
+                &MeshCoreCommand::GetStats(1).to_bytes(),
+                DEFAULT_CMD_TIMEOUT,
+                "RadioStats",
+                |f| matches!(f, IncomingFrame::RadioStats(_) | IncomingFrame::Err(_)),
+            )
+            .await?
+        {
+            IncomingFrame::RadioStats(rs) => Ok(rs),
+            IncomingFrame::Err(code) => Err(ClientError::DeviceError(code)),
+            other => Err(ClientError::UnexpectedResponse(format!(
+                "expected RadioStats, got {other:?}"
+            ))),
+        }
+    }
+
+    /// Query live MeshCore packet counters (`CMD_GET_STATS(2)` -> RX/TX packet counts).
+    pub async fn get_packet_stats(&self) -> Result<PacketStats, ClientError> {
+        match self
+            .request_matching(
+                &MeshCoreCommand::GetStats(2).to_bytes(),
+                DEFAULT_CMD_TIMEOUT,
+                "PacketStats",
+                |f| matches!(f, IncomingFrame::PacketStats(_) | IncomingFrame::Err(_)),
+            )
+            .await?
+        {
+            IncomingFrame::PacketStats(ps) => Ok(ps),
+            IncomingFrame::Err(code) => Err(ClientError::DeviceError(code)),
+            other => Err(ClientError::UnexpectedResponse(format!(
+                "expected PacketStats, got {other:?}"
+            ))),
+        }
     }
 
     /// Fetch standard MeshCore battery millivolts and filesystem storage usage.

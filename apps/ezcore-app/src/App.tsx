@@ -254,6 +254,39 @@ export function App() {
     notify(`Nom mis à jour : ${name}`);
   };
 
+  const handleSetRadioPreset = async (
+    freqKhz: number,
+    bwHz: number,
+    sf: number,
+    cr: number,
+    label: string,
+  ) => {
+    const fresh = await bridge.setRadioParams(freqKhz, bwHz, sf, cr);
+    if (fresh) {
+      setSnapshot(fresh);
+    } else {
+      setSnapshot((prev) =>
+        prev
+          ? {
+              ...prev,
+              node: {
+                ...prev.node,
+                radio: {
+                  ...prev.node.radio,
+                  frequencyMhz: freqKhz / 1000,
+                  bandwidthKhz: bwHz / 1000,
+                  spreadingFactor: sf,
+                  codingRate: cr,
+                  presetLabel: label,
+                },
+              },
+            }
+          : prev,
+      );
+    }
+    notify(`Preset radio appliqué : ${label}`);
+  };
+
   const handleSetPowerProfile = async (powerProfile: PowerProfile) => {
     await bridge.setPowerProfile(powerProfile);
     setSnapshot((prev) => (prev ? { ...prev, powerProfile } : prev));
@@ -371,6 +404,7 @@ export function App() {
                         <DeviceView
                           snapshot={snapshot}
                           onSetName={handleSetName}
+                          onSetRadioPreset={handleSetRadioPreset}
                           onSetPowerProfile={handleSetPowerProfile}
                           onSetLedConfig={handleSetLedConfig}
                           onSetButtonConfig={handleSetButtonConfig}

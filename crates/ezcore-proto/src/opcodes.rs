@@ -23,6 +23,7 @@ pub enum MeshCoreCmd {
     DeviceQuery = 0x16,
     GetChannel = 0x1F,
     SetChannel = 0x20,
+    GetStats = 0x38,
 }
 
 /// Standard MeshCore Companion response / push opcodes (Tag -> Host).
@@ -45,6 +46,7 @@ pub enum MeshCoreResp {
     ContactMsgRecvV3 = 0x10,
     ChannelMsgRecvV3 = 0x11,
     ChannelInfo = 0x12,
+    Stats = 0x18,
     PushAdvert = 0x80,
     PushPathUpdated = 0x81,
     PushSendConfirmed = 0x82,

@@ -133,6 +133,25 @@ pub struct SendConfirmed {
     pub round_trip_ms: u32,
 }
 
+/// Radio hardware stats returned by `CMD_GET_STATS(1 = STATS_TYPE_RADIO)` (`0x18, 0x01`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct RadioStats {
+    pub noise_floor_dbm: i16,
+    pub last_rssi_dbm: i8,
+    pub last_snr_x4: i8,
+    pub tx_air_secs: u32,
+    pub rx_air_secs: u32,
+}
+
+/// Packet counters returned by `CMD_GET_STATS(2 = STATS_TYPE_PACKETS)` (`0x18, 0x02`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct PacketStats {
+    pub recv_packets: u32,
+    pub sent_packets: u32,
+}
+
 /// Standard MeshCore Host -> Tag commands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MeshCoreCommand {
@@ -165,6 +184,12 @@ pub enum MeshCoreCommand {
     },
     SetAdvertName(String),
     SyncNextMessage,
+    SetRadioParams {
+        freq_khz: u32,
+        bw_hz: u32,
+        sf: u8,
+        cr: u8,
+    },
     GetBattAndStorage,
     GetChannel(u8),
     SetChannel {
@@ -172,6 +197,7 @@ pub enum MeshCoreCommand {
         name: String,
         secret: [u8; CHANNEL_SECRET_SIZE],
     },
+    GetStats(u8),
 }
 
 impl MeshCoreCommand {
@@ -242,6 +268,20 @@ impl MeshCoreCommand {
                 out
             }
             Self::SyncNextMessage => vec![MeshCoreCmd::SyncNextMessage as u8],
+            Self::SetRadioParams {
+                freq_khz,
+                bw_hz,
+                sf,
+                cr,
+            } => {
+                let mut out = Vec::with_capacity(11);
+                out.push(MeshCoreCmd::SetRadioParams as u8);
+                out.extend_from_slice(&freq_khz.to_le_bytes());
+                out.extend_from_slice(&bw_hz.to_le_bytes());
+                out.push(*sf);
+                out.push(*cr);
+                out
+            }
             Self::GetBattAndStorage => vec![MeshCoreCmd::GetBattAndStorage as u8],
             Self::GetChannel(idx) => vec![MeshCoreCmd::GetChannel as u8, *idx],
             Self::SetChannel {
@@ -259,6 +299,7 @@ impl MeshCoreCommand {
                 out.extend_from_slice(secret);
                 out
             }
+            Self::GetStats(stats_type) => vec![MeshCoreCmd::GetStats as u8, *stats_type],
         }
     }
 }
@@ -281,6 +322,8 @@ pub enum IncomingFrame {
     BattAndStorage(BattAndStorage),
     DeviceInfo(DeviceInfo),
     ChannelInfo(ChannelInfo),
+    RadioStats(RadioStats),
+    PacketStats(PacketStats),
     PushAdvert([u8; PUB_KEY_SIZE]),
     PushPathUpdated([u8; PUB_KEY_SIZE]),
     PushSendConfirmed(SendConfirmed),
@@ -500,6 +543,41 @@ impl IncomingFrame {
                 name: cstr_trim(&bytes[2..34]),
                 secret,
             }));
+        }
+        if opcode == MeshCoreResp::Stats as u8 {
+            if bytes.len() < 2 {
+                return Err(ProtoError::Truncated);
+            }
+            match bytes[1] {
+                1 => {
+                    if bytes.len() < 14 {
+                        return Err(ProtoError::Truncated);
+                    }
+                    let noise_floor_dbm = i16::from_le_bytes([bytes[2], bytes[3]]);
+                    return Ok(Self::RadioStats(RadioStats {
+                        noise_floor_dbm,
+                        last_rssi_dbm: bytes[4] as i8,
+                        last_snr_x4: bytes[5] as i8,
+                        tx_air_secs: read_u32_le(bytes, 6)?,
+                        rx_air_secs: read_u32_le(bytes, 10)?,
+                    }));
+                }
+                2 => {
+                    if bytes.len() < 10 {
+                        return Err(ProtoError::Truncated);
+                    }
+                    return Ok(Self::PacketStats(PacketStats {
+                        recv_packets: read_u32_le(bytes, 2)?,
+                        sent_packets: read_u32_le(bytes, 6)?,
+                    }));
+                }
+                _ => {
+                    return Ok(Self::Unknown {
+                        opcode,
+                        data: bytes[1..].to_vec(),
+                    });
+                }
+            }
         }
         if opcode == MeshCoreResp::PushAdvert as u8 {
             if bytes.len() < 1 + PUB_KEY_SIZE {

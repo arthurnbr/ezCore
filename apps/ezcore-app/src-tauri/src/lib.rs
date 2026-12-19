@@ -93,6 +93,9 @@ struct RadioConfigDto {
     coding_rate: u8,
     tx_power_dbm: i8,
     preset_label: String,
+    noise_floor_dbm: Option<i16>,
+    rx_packets: Option<u32>,
+    tx_packets: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -238,6 +241,9 @@ struct SessionRuntime {
     pending_acks: HashMap<u32, String>,
     offline_synced_count: usize,
     next_msg_seq: u64,
+    noise_floor_dbm: Option<i16>,
+    rx_packets: Option<u32>,
+    tx_packets: Option<u32>,
 }
 
 impl Default for SessionRuntime {
@@ -261,6 +267,9 @@ impl Default for SessionRuntime {
             pending_acks: HashMap::new(),
             offline_synced_count: 0,
             next_msg_seq: 1,
+            noise_floor_dbm: None,
+            rx_packets: None,
+            tx_packets: None,
         }
     }
 }
@@ -388,7 +397,10 @@ async fn build_snapshot(state: &AppState) -> DeviceSnapshotDto {
                     spreading_factor: info.sf,
                     coding_rate: info.cr,
                     tx_power_dbm: info.tx_power_dbm,
-                    preset_label: format!("EU868 · SF{} · BW {:.1} kHz", info.sf, bw_khz),
+                    preset_label: format!("SF{} · CR4/{} · {:.1} kHz", info.sf, info.cr, bw_khz),
+                    noise_floor_dbm: rt.noise_floor_dbm,
+                    rx_packets: rt.rx_packets,
+                    tx_packets: rt.tx_packets,
                 },
             }
         }
@@ -399,9 +411,12 @@ async fn build_snapshot(state: &AppState) -> DeviceSnapshotDto {
                 frequency_mhz: 869.618,
                 bandwidth_khz: 62.5,
                 spreading_factor: 8,
-                coding_rate: 5,
+                coding_rate: 8,
                 tx_power_dbm: 22,
-                preset_label: "EU868".into(),
+                preset_label: "EU/UK Narrow".into(),
+                noise_floor_dbm: None,
+                rx_packets: None,
+                tx_packets: None,
             },
         },
     };
@@ -615,6 +630,14 @@ async fn connect_device(
         .map_err(|e| format!("Handshake MeshCore échoué : {e}"))?;
     let _ = state.client.sync_contacts().await;
     let _ = state.client.sync_channels(8).await;
+    if let Ok(rs) = state.client.get_radio_stats().await {
+        state.runtime.write().await.noise_floor_dbm = Some(rs.noise_floor_dbm);
+    }
+    if let Ok(ps) = state.client.get_packet_stats().await {
+        let mut rt = state.runtime.write().await;
+        rt.rx_packets = Some(ps.recv_packets);
+        rt.tx_packets = Some(ps.sent_packets);
+    }
 
     if let Ok(synced) = state.client.sync_offline_messages().await {
         let mut rt = state.runtime.write().await;
@@ -697,6 +720,14 @@ async fn get_snapshot(state: State<'_, AppState>) -> Result<Option<DeviceSnapsho
 async fn sync_messages(state: State<'_, AppState>) -> Result<usize, String> {
     let _ = state.client.sync_contacts().await;
     let _ = state.client.sync_channels(8).await;
+    if let Ok(rs) = state.client.get_radio_stats().await {
+        state.runtime.write().await.noise_floor_dbm = Some(rs.noise_floor_dbm);
+    }
+    if let Ok(ps) = state.client.get_packet_stats().await {
+        let mut rt = state.runtime.write().await;
+        rt.rx_packets = Some(ps.recv_packets);
+        rt.tx_packets = Some(ps.sent_packets);
+    }
     let synced = state
         .client
         .sync_offline_messages()
@@ -854,6 +885,25 @@ async fn set_advert_name(state: State<'_, AppState>, name: String) -> Result<(),
         .set_advert_name(&name)
         .await
         .map_err(|e| format!("Renommage échoué : {e}"))
+}
+
+#[tauri::command]
+async fn set_radio_params(
+    state: State<'_, AppState>,
+    freq_khz: u32,
+    bw_hz: u32,
+    sf: u8,
+    cr: u8,
+) -> Result<DeviceSnapshotDto, String> {
+    state
+        .client
+        .set_radio_params(freq_khz, bw_hz, sf, cr)
+        .await
+        .map_err(|e| format!("Configuration radio échouée : {e}"))?;
+    if let Ok(rs) = state.client.get_radio_stats().await {
+        state.runtime.write().await.noise_floor_dbm = Some(rs.noise_floor_dbm);
+    }
+    Ok(build_snapshot(&state).await)
 }
 
 #[tauri::command]
@@ -1341,6 +1391,7 @@ pub fn run() {
             send_channel_message,
             send_self_advert,
             set_advert_name,
+            set_radio_params,
             set_power_profile,
             set_led_config,
             set_button_config,

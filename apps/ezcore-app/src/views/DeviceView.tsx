@@ -1,13 +1,14 @@
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { truncatePubKey } from "@/lib/bridge";
-import type {
-  AdvertMode,
-  BleControlAction,
-  ButtonAction,
-  ButtonConfig,
-  DeviceSnapshot,
-  LedConfig,
-  PowerProfile,
+import {
+  type AdvertMode,
+  type BleControlAction,
+  type ButtonAction,
+  type ButtonConfig,
+  type DeviceSnapshot,
+  type LedConfig,
+  type PowerProfile,
+  RADIO_PRESETS,
 } from "@/lib/types";
 import * as Select from "@radix-ui/react-select";
 import * as Slider from "@radix-ui/react-slider";
@@ -29,6 +30,13 @@ import { useEffect, useState } from "react";
 export interface DeviceViewProps {
   snapshot: DeviceSnapshot;
   onSetName: (name: string) => Promise<void>;
+  onSetRadioPreset: (
+    freqKhz: number,
+    bwHz: number,
+    sf: number,
+    cr: number,
+    label: string,
+  ) => Promise<void>;
   onSetPowerProfile: (profile: PowerProfile) => Promise<void>;
   onSetLedConfig: (config: LedConfig) => Promise<void>;
   onSetButtonConfig: (config: ButtonConfig) => Promise<void>;
@@ -81,6 +89,7 @@ const BUTTON_ACTIONS: Array<{ value: ButtonAction; label: string }> = [
 export function DeviceView({
   snapshot,
   onSetName,
+  onSetRadioPreset,
   onSetPowerProfile,
   onSetLedConfig,
   onSetButtonConfig,
@@ -286,6 +295,58 @@ export function DeviceView({
               <p className="mt-0.5 text-cendre">
                 CR 4/{node.radio.codingRate} · TX {node.radio.txPowerDbm} dBm · SX1262
               </p>
+              {node.radio.noiseFloorDbm !== undefined && (
+                <p className="mt-1 text-[10px] text-cendre">
+                  Bruit RF : <span className="text-givre">{node.radio.noiseFloorDbm} dBm</span>
+                  {node.radio.rxPackets !== undefined && node.radio.txPackets !== undefined && (
+                    <>
+                      {" "}
+                      · RX <span className="text-givre">{node.radio.rxPackets}</span> / TX{" "}
+                      <span className="text-givre">{node.radio.txPackets}</span>
+                    </>
+                  )}
+                </p>
+              )}
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {RADIO_PRESETS.map((preset) => {
+                  const isActive =
+                    Math.round(node.radio.frequencyMhz * 1000) === preset.freqKhz &&
+                    Math.round(node.radio.bandwidthKhz * 1000) === preset.bwHz &&
+                    node.radio.spreadingFactor === preset.sf &&
+                    node.radio.codingRate === preset.cr;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={() =>
+                        void runAction(`radio-${preset.id}`, () =>
+                          onSetRadioPreset(
+                            preset.freqKhz,
+                            preset.bwHz,
+                            preset.sf,
+                            preset.cr,
+                            preset.label,
+                          ),
+                        )
+                      }
+                      className={`rounded border px-2 py-0.5 text-[10px] transition-colors ${
+                        isActive
+                          ? "border-givre/70 bg-graphite text-givre"
+                          : "border-ardoise bg-carbone text-cendre hover:border-givre/40 hover:text-givre"
+                      }`}
+                    >
+                      {preset.id === "eu_narrow_cr8"
+                        ? "EU/FR Narrow (CR8)"
+                        : preset.id === "eu_narrow_cr5"
+                          ? "EU Narrow (CR5)"
+                          : preset.id === "eu_wide"
+                            ? "EU Wide (869.525)"
+                            : "US/CA Narrow"}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         </section>

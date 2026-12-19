@@ -18,7 +18,7 @@ pub use framing::{FrameDecoder, FrameDirection, decode_usb_frame, encode_usb_fra
 pub use meshcore::{
     BattAndStorage, CHANNEL_NAME_SIZE, CHANNEL_SECRET_SIZE, ChannelInfo, ChannelMessage, Contact,
     ContactMessage, DeviceInfo, IncomingFrame, MAX_PATH_SIZE, MeshCoreCommand, PUB_KEY_PREFIX_SIZE,
-    PUB_KEY_SIZE, SelfInfo, SendConfirmed, SentAck, TXT_TYPE_PLAIN,
+    PUB_KEY_SIZE, PacketStats, RadioStats, SelfInfo, SendConfirmed, SentAck, TXT_TYPE_PLAIN,
 };
 pub use opcodes::{EzOpcode, MeshCoreCmd, MeshCoreErrCode, MeshCoreResp};
 pub use types::{
