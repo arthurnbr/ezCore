@@ -42,6 +42,7 @@ export function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [contactsCollapsed, setContactsCollapsed] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [composerFocusToken, setComposerFocusToken] = useState(0);
 
   const [refreshingNetwork, setRefreshingNetwork] = useState(false);
   const [officialUpdate, setOfficialUpdate] = useState<OfficialFirmwareRelease | null>(null);
@@ -105,6 +106,13 @@ export function App() {
       onLinkChanged: (ev) => {
         if (ev.activeLink === "disconnected") {
           setSnapshot(null);
+          setOfficialUpdate(null);
+          setOtaProgress(null);
+          setDeviceTab(null);
+          setSelectedConversationId(null);
+          setPaletteOpen(false);
+          notify("ezCORE Traveler déconnecté.");
+          void runScan();
           return;
         }
         setSnapshot((prev) => {
@@ -186,6 +194,26 @@ export function App() {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
   }, [checkOfficialUpdate, notify, runScan]);
+
+  // Sécurité déconnexion silencieuse (mode natif Tauri) : vérifie que le lien reste actif
+  useEffect(() => {
+    if (!snapshot || snapshot.demoMode || !isTauriRuntime()) return;
+    const timer = setInterval(() => {
+      void bridge.getSnapshot().then((fresh) => {
+        if (!fresh || !fresh.connected) {
+          setSnapshot(null);
+          setOfficialUpdate(null);
+          setOtaProgress(null);
+          setDeviceTab(null);
+          setSelectedConversationId(null);
+          setPaletteOpen(false);
+          notify("ezCORE Traveler déconnecté.");
+          void runScan();
+        }
+      });
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [snapshot, notify, runScan]);
 
   // Raccourcis clavier globaux : [ (sidebar), ] (contacts)
   useEffect(() => {
@@ -413,6 +441,7 @@ export function App() {
   const handleOpenConversation = useCallback((conversationId: string) => {
     setSelectedConversationId(conversationId);
     setSection("messages");
+    setComposerFocusToken((t) => t + 1);
   }, []);
 
   const handleSelectSection = useCallback((next: AppSection) => {
@@ -483,7 +512,11 @@ export function App() {
                       <MessagesView
                         snapshot={snapshot}
                         selectedConversationId={selectedConversationId}
-                        onSelectConversation={setSelectedConversationId}
+                        onSelectConversation={(id) => {
+                          setSelectedConversationId(id);
+                          setComposerFocusToken((t) => t + 1);
+                        }}
+                        composerFocusToken={composerFocusToken}
                         contactsCollapsed={contactsCollapsed}
                         onToggleContacts={() => setContactsCollapsed((prev) => !prev)}
                         refreshingNetwork={refreshingNetwork}

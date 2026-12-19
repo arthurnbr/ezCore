@@ -43,6 +43,7 @@ export interface MessagesViewProps {
   ) => Promise<void>;
   onMarkConversationRead: (conversationId: string) => void;
   onOpenCommandPalette?: () => void;
+  composerFocusToken?: number;
 }
 
 interface ReplyTarget {
@@ -127,6 +128,7 @@ export function MessagesView({
   onSendDirect,
   onSendChannel,
   onMarkConversationRead,
+  composerFocusToken,
 }: MessagesViewProps) {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
@@ -210,7 +212,7 @@ export function MessagesView({
     bytesRemaining >= 0 &&
     !sending;
 
-  // Mark selected conversation read and clear reply target on switch
+  // Mark selected conversation read, clear reply target on switch, and auto-focus composer
   useEffect(() => {
     if (effectiveSelectedId) {
       onMarkConversationRead(effectiveSelectedId);
@@ -224,6 +226,15 @@ export function MessagesView({
       });
     }
   }, [effectiveSelectedId, onMarkConversationRead]);
+
+  // Auto-focus composer whenever selecting a conversation (click or Ctrl+K)
+  useEffect(() => {
+    if (!effectiveSelectedId || composerFocusToken === undefined) return;
+    const focusTimer = setTimeout(() => {
+      textareaRef.current?.focus();
+    }, 45);
+    return () => clearTimeout(focusTimer);
+  }, [effectiveSelectedId, composerFocusToken]);
 
   // Smooth auto-scroll when new messages arrive if near bottom or outgoing
   useEffect(() => {

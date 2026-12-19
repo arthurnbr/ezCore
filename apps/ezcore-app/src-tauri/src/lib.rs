@@ -1177,6 +1177,8 @@ fn spawn_event_bridge(
     client: Arc<EzCoreClient>,
     runtime: Arc<RwLock<SessionRuntime>>,
 ) {
+    let client_for_wd = Arc::clone(&client);
+    let runtime_for_wd = Arc::clone(&runtime);
     let mut rx = client.subscribe();
     tauri::async_runtime::spawn(async move {
         while let Ok(ev) = rx.recv().await {
@@ -1186,7 +1188,14 @@ fn spawn_event_bridge(
                         let mut rt = runtime.write().await;
                         let prev = rt.previous_link;
                         rt.previous_link = next;
-                        (prev, rt.usb_port.clone(), rt.ble_address.clone())
+                        let usb_port = rt.usb_port.clone();
+                        let ble_addr = rt.ble_address.clone();
+                        if next == ActiveLink::Disconnected {
+                            rt.device_id = None;
+                            rt.usb_port = None;
+                            rt.ble_address = None;
+                        }
+                        (prev, usb_port, ble_addr)
                     };
                     let _ = app.emit(
                         EV_LINK_CHANGED,
@@ -1361,6 +1370,30 @@ fn spawn_event_bridge(
                     });
                 }
                 _ => {}
+            }
+        }
+    });
+
+    // Watchdog léger (2,5 s) : détecte un débranchement USB silencieux et détache proprement
+    let client_wd = Arc::clone(&client_for_wd);
+    let runtime_wd = Arc::clone(&runtime_for_wd);
+    tauri::async_runtime::spawn(async move {
+        let mut ticker = tokio::time::interval(Duration::from_millis(2500));
+        loop {
+            ticker.tick().await;
+            let active = client_wd.mux().active_link().await;
+            if active == ActiveLink::Usb {
+                let expected_port = runtime_wd.read().await.usb_port.clone();
+                if let Some(port) = expected_port {
+                    let still_present = tokio::task::spawn_blocking(move || {
+                        scan_usb_devices().iter().any(|p| p.port_name == port)
+                    })
+                    .await
+                    .unwrap_or(true);
+                    if !still_present {
+                        client_wd.mux().detach(TransportKind::Usb).await;
+                    }
+                }
             }
         }
     });
