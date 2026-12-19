@@ -21,6 +21,7 @@ hardware/fab/gerbers/
 node_modules/
 apps/ezcore-app/dist/
 apps/ezcore-app/src-tauri/gen/
+apps/ezcore-web/dist/
 
 # PlatformIO
 firmware/.pio/
