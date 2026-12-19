@@ -961,9 +961,9 @@ export function DeviceView({
                         aria-label="Luminosité PWM"
                         className="w-full"
                       >
-                        <Slider.Track>
-                          <Slider.Fill />
-                          <Slider.Thumb />
+                        <Slider.Track className="h-1.5 rounded-full bg-ardoise/80">
+                          <Slider.Fill className="rounded-full bg-givre" />
+                          <Slider.Thumb className="h-4 w-4 rounded-full border-2 border-carbone bg-givre shadow-md" />
                         </Slider.Track>
                       </Slider>
                     </div>

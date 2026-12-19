@@ -96,34 +96,85 @@ function createCircleRing(
   return ring;
 }
 
-function createDarkMapStyle(): StyleSpecification {
+const OPENFREEMAP_DARK_STYLE = "https://tiles.openfreemap.org/styles/dark";
+
+function addMeshOverlayLayers(map: MapLibreMap): void {
+  if (!map.getSource("mesh-halos")) {
+    map.addSource("mesh-halos", {
+      type: "geojson",
+      data: { type: "FeatureCollection", features: [] },
+    });
+  }
+  if (!map.getSource("mesh-links")) {
+    map.addSource("mesh-links", {
+      type: "geojson",
+      data: { type: "FeatureCollection", features: [] },
+    });
+  }
+  if (!map.getLayer("mesh-halos-fill")) {
+    map.addLayer({
+      id: "mesh-halos-fill",
+      type: "fill",
+      source: "mesh-halos",
+      paint: {
+        "fill-color": ["match", ["get", "kind"], "self", "#C9A54C", "#ECECEA"],
+        "fill-opacity": ["match", ["get", "kind"], "self", 0.08, 0.045],
+      },
+    });
+  }
+  if (!map.getLayer("mesh-halos-stroke")) {
+    map.addLayer({
+      id: "mesh-halos-stroke",
+      type: "line",
+      source: "mesh-halos",
+      paint: {
+        "line-color": ["match", ["get", "kind"], "self", "#C9A54C", "#8E8D89"],
+        "line-opacity": ["match", ["get", "kind"], "self", 0.36, 0.22],
+        "line-width": 1,
+        "line-dasharray": [2, 3],
+      },
+    });
+  }
+  if (!map.getLayer("mesh-links-direct")) {
+    map.addLayer({
+      id: "mesh-links-direct",
+      type: "line",
+      source: "mesh-links",
+      filter: ["==", ["get", "direct"], true],
+      paint: {
+        "line-color": ["case", ["==", ["get", "selected"], true], "#C9A54C", "#ECECEA"],
+        "line-opacity": ["case", ["==", ["get", "selected"], true], 0.92, 0.45],
+        "line-width": ["case", ["==", ["get", "selected"], true], 2.2, 1.35],
+      },
+    });
+  }
+  if (!map.getLayer("mesh-links-multihop")) {
+    map.addLayer({
+      id: "mesh-links-multihop",
+      type: "line",
+      source: "mesh-links",
+      filter: ["==", ["get", "direct"], false],
+      paint: {
+        "line-color": ["case", ["==", ["get", "selected"], true], "#ECECEA", "#8E8D89"],
+        "line-opacity": ["case", ["==", ["get", "selected"], true], 0.85, 0.4],
+        "line-width": ["case", ["==", ["get", "selected"], true], 1.85, 1.2],
+        "line-dasharray": [4, 4],
+      },
+    });
+  }
+}
+
+function createOfflineDarkMapStyle(): StyleSpecification {
   return {
     version: 8,
     sources: {
-      "carto-dark": {
-        type: "raster",
-        tiles: [
-          "https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
-          "https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
-          "https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
-          "https://d.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
-        ],
-        tileSize: 256,
-        maxzoom: 19,
-      },
       "mesh-halos": {
         type: "geojson",
-        data: {
-          type: "FeatureCollection",
-          features: [],
-        },
+        data: { type: "FeatureCollection", features: [] },
       },
       "mesh-links": {
         type: "geojson",
-        data: {
-          type: "FeatureCollection",
-          features: [],
-        },
+        data: { type: "FeatureCollection", features: [] },
       },
     },
     layers: [
@@ -133,60 +184,6 @@ function createDarkMapStyle(): StyleSpecification {
         paint: {
           "background-color": "#0A0A0B",
           "background-opacity": 0,
-        },
-      },
-      {
-        id: "carto-dark-layer",
-        type: "raster",
-        source: "carto-dark",
-        paint: {
-          "raster-brightness-max": 0.72,
-          "raster-contrast": 0.18,
-          "raster-saturation": -1,
-          "raster-opacity": 0.94,
-        },
-      },
-      {
-        id: "mesh-halos-fill",
-        type: "fill",
-        source: "mesh-halos",
-        paint: {
-          "fill-color": ["match", ["get", "kind"], "self", "#C9A54C", "#ECECEA"],
-          "fill-opacity": ["match", ["get", "kind"], "self", 0.045, 0.028],
-        },
-      },
-      {
-        id: "mesh-halos-stroke",
-        type: "line",
-        source: "mesh-halos",
-        paint: {
-          "line-color": ["match", ["get", "kind"], "self", "#C9A54C", "#8E8D89"],
-          "line-opacity": ["match", ["get", "kind"], "self", 0.24, 0.14],
-          "line-width": 1,
-          "line-dasharray": [2, 3],
-        },
-      },
-      {
-        id: "mesh-links-direct",
-        type: "line",
-        source: "mesh-links",
-        filter: ["==", ["get", "direct"], true],
-        paint: {
-          "line-color": ["case", ["==", ["get", "selected"], true], "#C9A54C", "#ECECEA"],
-          "line-opacity": ["case", ["==", ["get", "selected"], true], 0.85, 0.34],
-          "line-width": ["case", ["==", ["get", "selected"], true], 2, 1.25],
-        },
-      },
-      {
-        id: "mesh-links-multihop",
-        type: "line",
-        source: "mesh-links",
-        filter: ["==", ["get", "direct"], false],
-        paint: {
-          "line-color": ["case", ["==", ["get", "selected"], true], "#ECECEA", "#8E8D89"],
-          "line-opacity": ["case", ["==", ["get", "selected"], true], 0.75, 0.28],
-          "line-width": ["case", ["==", ["get", "selected"], true], 1.75, 1.1],
-          "line-dasharray": [4, 4],
         },
       },
     ],
@@ -367,9 +364,10 @@ export function MapView({
     const container = containerRef.current;
     if (!container) return;
 
+    let fellBackOffline = false;
     const map = new MapLibreMap({
       container,
-      style: createDarkMapStyle(),
+      style: OPENFREEMAP_DARK_STYLE,
       center: initialCenterRef.current,
       zoom: DEFAULT_ZOOM,
       minZoom: 3,
@@ -382,6 +380,7 @@ export function MapView({
     mapRef.current = map;
 
     const handleLoad = () => {
+      addMeshOverlayLayers(map);
       setMapReady(true);
     };
 
@@ -390,7 +389,14 @@ export function MapView({
     };
 
     const handleError = () => {
-      // Silently tolerate offline tile fetch errors; dot-grid + GeoJSON + markers remain usable.
+      if (!fellBackOffline && !map.isStyleLoaded()) {
+        fellBackOffline = true;
+        map.setStyle(createOfflineDarkMapStyle());
+        map.once("style.load", () => {
+          addMeshOverlayLayers(map);
+          setMapReady(true);
+        });
+      }
     };
 
     map.on("load", handleLoad);

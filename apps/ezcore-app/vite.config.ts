@@ -11,6 +11,9 @@ export default defineConfig({
     },
   },
   clearScreen: false,
+  optimizeDeps: {
+    exclude: ["maplibre-gl"],
+  },
   build: {
     rollupOptions: {
       output: {

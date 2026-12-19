@@ -51,10 +51,10 @@ function getPresetCamera(preset: TravelerCameraPreset, docked: boolean): CameraT
       };
     case "back":
       return {
-        theta: Math.PI + 0.34,
-        phi: 1.34,
-        radius: docked ? 4.85 : 4.0,
-        targetY: docked ? -0.14 : 0.02,
+        theta: 0.08,
+        phi: 1.44,
+        radius: docked ? 3.65 : 3.1,
+        targetY: docked ? -0.14 : -0.12,
       };
     case "dock":
       return {
