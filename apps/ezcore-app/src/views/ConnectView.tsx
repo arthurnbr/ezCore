@@ -1,8 +1,11 @@
 import { ChirpMark } from "@/components/ChirpMark";
+import { Traveler3DViewer } from "@/components/Traveler3DViewer";
 import { Wordmark } from "@/components/Wordmark";
+import { EZ_EASE, EZ_SPRING, listItemVariants, listStaggerVariants } from "@/lib/motion";
 import type { DiscoveredDevice } from "@/lib/types";
+import { Button, Spinner } from "@heroui/react";
 import { Bluetooth, Radio, RefreshCw, Usb } from "lucide-react";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 
 export interface ConnectViewProps {
   devices: DiscoveredDevice[];
@@ -12,19 +15,24 @@ export interface ConnectViewProps {
   isTauri: boolean;
   error: string | null;
   onScan: () => void;
-  onConnect: (deviceId: string) => void;
+  onConnect: (id: string) => void;
   onEnableDemo: () => void;
 }
 
-function hardwareLabel(rev: DiscoveredDevice["hardwareRev"]): string {
-  switch (rev) {
-    case "v5":
-      return "ezCORE V5";
-    case "devkit":
-      return "DevKit";
-    case "meshcore_standard":
-      return "MeshCore";
+function deviceSubtitle(device: DiscoveredDevice): string {
+  if (device.usbDocked || device.transport === "usb") {
+    return "Dock USB";
   }
+  if (device.rssi === undefined) {
+    return "Bluetooth";
+  }
+  if (device.rssi >= -65) {
+    return "Bluetooth · Signal fort";
+  }
+  if (device.rssi >= -80) {
+    return "Bluetooth · Signal bon";
+  }
+  return "Bluetooth · Signal faible";
 }
 
 export function ConnectView({
@@ -38,175 +46,188 @@ export function ConnectView({
   onConnect,
   onEnableDemo,
 }: ConnectViewProps) {
-  // Un seul élément Or pogo maximum par écran : le premier tag posé sur le dock USB.
+  const hasDocked = devices.some((d) => d.usbDocked);
   const firstDockedId = devices.find((d) => d.usbDocked)?.id ?? null;
 
   return (
-    <div className="flex h-full w-full flex-col items-center justify-center overflow-y-auto bg-carbone px-6 py-10 text-givre">
-      <div className="w-full max-w-[560px]">
-        {/* En-tête de marque : Chirp tracé à l'ouverture (900ms, cubic-bezier(0.22,1,0.36,1)) */}
-        <div className="flex flex-col items-center text-center">
-          <ChirpMark mode="trace" size={68} className="text-givre" />
+    <div className="flex h-full w-full items-center justify-center overflow-y-auto bg-carbone px-6 py-10 text-givre">
+      <div className="grid w-full max-w-[980px] grid-cols-1 items-center gap-10 lg:grid-cols-[1.15fr_0.85fr] lg:gap-12">
+        {/* Hero 3D studio panel */}
+        <motion.section
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.5, ease: EZ_EASE }}
+          className="relative flex flex-col items-center text-center"
+        >
+          <div className="relative flex h-[320px] w-full max-w-[460px] items-center justify-center sm:h-[380px]">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 rounded-full bg-[radial-gradient(circle_at_50%_48%,rgba(236,236,234,0.07)_0%,rgba(21,21,23,0.35)_45%,transparent_72%)]"
+            />
+            <Traveler3DViewer
+              cameraPreset="connect"
+              docked={hasDocked}
+              pulsing={Boolean(connectingId) || scanning}
+              interactive
+              className="relative z-10 h-full w-full"
+            />
+          </div>
 
           <motion.div
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.45, delay: 0.25, ease: [0.22, 1, 0.36, 1] }}
-            className="mt-5 flex flex-col items-center"
+            transition={{ duration: 0.45, delay: 0.18, ease: EZ_EASE }}
+            className="mt-2 flex flex-col items-center"
           >
-            <Wordmark size="lg" showMark={false} />
-            <p className="mt-2 text-[15px] text-givre">Le réseau, sans le réseau.</p>
+            <Wordmark size="lg" markMode="trace" />
+            <p className="mt-2.5 text-[15px] text-givre">Le réseau, sans le réseau.</p>
             <p className="mt-1 text-[13px] text-cendre">
               Pose ton tag sur le dock ou rapproche-le.
             </p>
           </motion.div>
-        </div>
+        </motion.section>
 
-        {/* Panneau de découverte USB + BLE */}
+        {/* Minimal device list */}
         <motion.section
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.45, delay: 0.35, ease: [0.22, 1, 0.36, 1] }}
-          className="mt-8 rounded-2xl border border-ardoise bg-graphite"
+          transition={{ duration: 0.45, delay: 0.24, ease: EZ_EASE }}
+          className="mx-auto flex w-full max-w-[400px] flex-col lg:mx-0"
         >
-          <div className="flex items-center justify-between border-b border-ardoise px-4 py-3">
+          <div className="mb-3 flex items-center justify-between px-1">
             <div className="flex items-center gap-2.5">
-              <span className="ez-subheading text-[11px] text-givre">Tags à proximité</span>
-              {scanning && <ChirpMark mode="loading" size={14} className="text-cendre" />}
+              <h2 className="text-[13px] font-medium text-givre">Appareils à proximité</h2>
+              {scanning && <ChirpMark mode="loading" size={13} className="text-cendre" />}
             </div>
 
-            <button
-              type="button"
-              onClick={onScan}
-              disabled={scanning}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-ardoise bg-carbone px-2.5 py-1 font-mono text-[11px] text-cendre transition-colors hover:border-givre/40 hover:text-givre disabled:opacity-50"
+            <Button
+              variant="ghost"
+              size="sm"
+              isIconOnly
+              isDisabled={scanning}
+              aria-label="Actualiser les appareils à proximité"
+              onPress={onScan}
+              className="h-7 w-7 min-w-0 rounded-lg text-cendre hover:bg-graphite hover:text-givre"
             >
-              <RefreshCw className={`h-3 w-3 ${scanning ? "animate-spin" : ""}`} />
-              <span>{scanning ? "Recherche…" : "Actualiser"}</span>
-            </button>
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${scanning ? "animate-spin" : ""}`}
+                strokeWidth={1.75}
+              />
+            </Button>
           </div>
 
-          <div className="divide-y divide-ardoise">
+          <AnimatePresence mode="wait" initial={false}>
             {devices.length === 0 ? (
-              <div className="flex flex-col items-center px-6 py-10 text-center">
+              <motion.div
+                key={scanning ? "scanning" : "empty"}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.2, ease: EZ_EASE }}
+                className="flex flex-col items-center rounded-xl border border-ardoise/70 bg-graphite/50 px-6 py-10 text-center"
+              >
                 {scanning ? (
                   <>
-                    <ChirpMark mode="loading" size={28} className="text-givre" />
-                    <p className="mt-4 text-[13px] text-givre">Écoute USB série et Bluetooth 5…</p>
-                    <p className="mt-1 font-mono text-[11px] text-cendre">
-                      Service NUS · 6E400001 · VID/PID XIAO nRF52840
+                    <ChirpMark mode="loading" size={24} className="text-givre" />
+                    <p className="mt-4 text-[13px] text-givre">Recherche en cours…</p>
+                    <p className="mt-1 text-[12px] text-cendre">
+                      Écoute du dock USB et du Bluetooth 5.
                     </p>
                   </>
                 ) : (
                   <>
-                    <Radio className="h-5 w-5 text-cendre" />
-                    <p className="mt-3 text-[13px] text-givre">Aucun tag détecté</p>
-                    <p className="mt-1 max-w-[36ch] text-[12px] text-cendre">
-                      Branche le dock en USB-C ou appuie 2 s sur SW1 pour ouvrir l'appairage
-                      Bluetooth.
+                    <Radio className="h-4 w-4 text-cendre" strokeWidth={1.75} />
+                    <p className="mt-3 text-[13px] text-givre">Aucun appareil détecté</p>
+                    <p className="mt-1 max-w-[30ch] text-[12px] text-cendre">
+                      Branche le dock en USB-C ou appuie 2 s sur le bouton du tag.
                     </p>
                   </>
                 )}
-              </div>
+              </motion.div>
             ) : (
-              devices.map((device) => {
-                const isConnecting = connectingId === device.id;
-                const isPrimaryDock = device.id === firstDockedId;
+              <motion.div
+                key="device-list"
+                variants={listStaggerVariants}
+                initial="initial"
+                animate="animate"
+                exit="exit"
+                className="flex flex-col gap-2"
+              >
+                {devices.map((device) => {
+                  const isConnecting = connectingId === device.id;
+                  const isPrimaryDock = device.id === firstDockedId;
 
-                return (
-                  <div
-                    key={device.id}
-                    className="flex items-center justify-between gap-4 px-4 py-3.5 transition-colors hover:bg-carbone/40"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        {device.transport === "usb" ? (
-                          <Usb
-                            className={`h-3.5 w-3.5 shrink-0 ${
-                              isPrimaryDock ? "text-pogo" : "text-cendre"
-                            }`}
-                          />
-                        ) : (
-                          <Bluetooth className="h-3.5 w-3.5 shrink-0 text-cendre" />
-                        )}
-                        <span className="truncate text-[14px] font-medium text-givre">
-                          {device.name}
-                        </span>
-                        <span className="rounded border border-ardoise bg-carbone px-1.5 py-0.5 font-mono text-[10px] text-cendre">
-                          {hardwareLabel(device.hardwareRev)}
-                        </span>
-                        {isPrimaryDock && (
-                          <span className="rounded-full border border-pogo/60 bg-carbone px-2 py-0.5 font-mono text-[10px] text-pogo">
-                            Dock USB
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px] text-cendre">
-                        <span>{device.address}</span>
-                        {device.rssi !== undefined && <span>{device.rssi} dBm</span>}
-                        {device.publicKeyPrefix && <span>#{device.publicKeyPrefix}</span>}
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={connectingId !== null}
-                      onClick={() => onConnect(device.id)}
-                      className="shrink-0 rounded-lg border border-ardoise bg-carbone px-3.5 py-2 text-[12px] font-medium text-givre transition-colors hover:border-givre disabled:opacity-50"
+                  return (
+                    <motion.div
+                      key={device.id}
+                      variants={listItemVariants}
+                      whileHover={{ y: -2, scale: 1.006, transition: EZ_SPRING }}
+                      whileTap={{ scale: 0.996, transition: EZ_SPRING }}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-ardoise/70 bg-graphite/70 px-4 py-3.5 transition-[border-color,background-color,box-shadow] duration-200 hover:border-givre/30 hover:bg-graphite hover:shadow-[0_10px_28px_rgba(0,0,0,0.42)] focus-within:border-givre/35 focus-within:bg-graphite focus-within:shadow-[0_10px_28px_rgba(0,0,0,0.42)]"
                     >
-                      {isConnecting ? "Connexion…" : "Connecter"}
-                    </button>
-                  </div>
-                );
-              })
+                      <div className="flex min-w-0 items-center gap-3">
+                        <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-ardoise/80 bg-carbone/80 text-cendre">
+                          {device.transport === "usb" || device.usbDocked ? (
+                            <Usb className="h-4 w-4 text-givre/90" strokeWidth={1.75} />
+                          ) : (
+                            <Bluetooth className="h-4 w-4 text-cendre" strokeWidth={1.75} />
+                          )}
+                          {isPrimaryDock && (
+                            <span
+                              className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-pogo ring-2 ring-graphite"
+                              aria-label="Posé sur le dock USB"
+                            />
+                          )}
+                        </div>
+
+                        <div className="min-w-0">
+                          <p className="truncate text-[14px] font-medium text-givre">
+                            {device.name}
+                          </p>
+                          <p className="mt-0.5 truncate font-mono text-[11px] text-cendre">
+                            {deviceSubtitle(device)}
+                          </p>
+                        </div>
+                      </div>
+
+                      <Button
+                        size="sm"
+                        variant={isPrimaryDock ? "primary" : "secondary"}
+                        isDisabled={connectingId !== null}
+                        onPress={() => onConnect(device.id)}
+                        className="shrink-0 rounded-lg px-3.5 text-[12px] font-medium"
+                      >
+                        {isConnecting ? <Spinner size="sm" color="current" /> : "Connecter"}
+                      </Button>
+                    </motion.div>
+                  );
+                })}
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {error && (
+            <p className="mt-3 rounded-xl border border-led-red/40 bg-graphite/70 px-3.5 py-2 font-mono text-[11px] text-led-red">
+              {error}
+            </p>
+          )}
+
+          <div className="mt-5 flex items-center justify-between px-1">
+            <span className="font-mono text-[11px] text-cendre">
+              {demoMode ? (isTauri ? "Mode démo" : "Aperçu navigateur") : "USB Dock · Bluetooth 5"}
+            </span>
+
+            {!demoMode && (
+              <button
+                type="button"
+                onClick={onEnableDemo}
+                className="text-[12px] text-cendre transition-colors hover:text-givre"
+              >
+                Mode démo
+              </button>
             )}
           </div>
-
-          <div className="flex items-center justify-between border-t border-ardoise px-4 py-2.5 font-mono text-[11px] text-cendre">
-            <span>Priorité automatique : USB Dock &gt; Bluetooth</span>
-            <span>EU868 · MeshCore</span>
-          </div>
         </motion.section>
-
-        {error && (
-          <p className="mt-3 rounded-lg border border-led-red/50 bg-graphite px-3.5 py-2 font-mono text-[11px] text-led-red">
-            {error}
-          </p>
-        )}
-
-        {/* Pied discret : mode démo si matériel absent */}
-        <div className="mt-5 flex items-center justify-between px-1">
-          <span className="font-mono text-[11px] text-cendre">
-            {demoMode
-              ? isTauri
-                ? "Mode démo actif (matériel simulé)"
-                : "Aperçu navigateur (matériel simulé)"
-              : "Runtime natif Tauri · USB + BLE"}
-          </span>
-
-          {!demoMode ? (
-            <button
-              type="button"
-              onClick={onEnableDemo}
-              className="font-mono text-[11px] text-cendre underline decoration-ardoise underline-offset-4 transition-colors hover:text-givre"
-            >
-              Tester sans matériel
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                const first = devices[0];
-                if (first) onConnect(first.id);
-              }}
-              disabled={devices.length === 0 || connectingId !== null}
-              className="font-mono text-[11px] text-cendre underline decoration-ardoise underline-offset-4 transition-colors hover:text-givre disabled:opacity-40"
-            >
-              Ouvrir la démo ezCORE V5 →
-            </button>
-          )}
-        </div>
       </div>
     </div>
   );

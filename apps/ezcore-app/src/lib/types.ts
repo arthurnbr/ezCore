@@ -23,7 +23,20 @@ export type OtaStage =
   | "done"
   | "error";
 
-export type AppSection = "messages" | "device" | "ota";
+export type AppSection = "messages" | "map" | "device";
+
+export type DeviceSettingsTab = "general" | "update" | "power" | "controls" | "radio";
+
+export interface OfficialFirmwareRelease {
+  version: string;
+  publishedAt: string;
+  sizeBytes: number;
+  sha256: string;
+  channel: "stable";
+  summary: string;
+  highlights: string[];
+  package: FirmwarePackage;
+}
 
 export interface DiscoveredDevice {
   id: string;
@@ -131,6 +144,8 @@ export const RADIO_PRESETS: RadioPreset[] = [
 export interface NodeInfo {
   name: string;
   publicKeyHex: string;
+  lat?: number;
+  lon?: number;
   radio: RadioConfig;
 }
 
@@ -155,6 +170,8 @@ export interface Contact {
   snr?: number;
   unreadCount: number;
   nodeType: "companion" | "repeater" | "room";
+  lat?: number;
+  lon?: number;
 }
 
 export interface Channel {
@@ -181,6 +198,10 @@ export interface ChatMessage {
   snr?: number;
   hops?: number;
   syncedFromOfflineQueue?: boolean;
+  replyToId?: string;
+  replyToPreview?: string;
+  replyToSender?: string;
+  reactions?: string[];
 }
 
 export interface FirmwarePackage {

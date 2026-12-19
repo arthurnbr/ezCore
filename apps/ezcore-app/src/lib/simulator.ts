@@ -31,7 +31,7 @@ const NOW = () => Date.now();
 const SIMULATED_DEVICES: DiscoveredDevice[] = [
   {
     id: "ezcore-v5-usb",
-    name: "ezCORE-Arthur",
+    name: "ezCORE Traveler",
     transport: "usb",
     address: "/dev/ttyACM0",
     hardwareRev: "v5",
@@ -41,7 +41,7 @@ const SIMULATED_DEVICES: DiscoveredDevice[] = [
   },
   {
     id: "ezcore-v5-ble",
-    name: "ezCORE-Arthur",
+    name: "ezCORE Traveler",
     transport: "ble",
     address: "E4:91:2A:08:7C:1F",
     rssi: -52,
@@ -52,7 +52,7 @@ const SIMULATED_DEVICES: DiscoveredDevice[] = [
   },
   {
     id: "ezcore-devkit-ble",
-    name: "ezCORE-DevKit",
+    name: "ezCORE DevKit",
     transport: "ble",
     address: "D2:4B:11:9F:3A:02",
     rssi: -64,
@@ -63,7 +63,7 @@ const SIMULATED_DEVICES: DiscoveredDevice[] = [
   },
   {
     id: "meshcore-std-ble",
-    name: "MeshCore-Relais-04",
+    name: "MeshCore Relais-04",
     transport: "ble",
     address: "C8:10:6E:55:B2:41",
     rssi: -79,
@@ -108,6 +108,8 @@ function createInitialSnapshot(device: DiscoveredDevice): DeviceSnapshot {
     demoMode: true,
     node: {
       name: device.name,
+      lat: 45.1885,
+      lon: 5.7245,
       publicKeyHex:
         device.hardwareRev === "v5"
           ? "7A4F9C2B8810E3D14F2A99C0B6318D4E55F1A2B3C4D5E6F708192A3B4C5D6E7F"
@@ -175,6 +177,8 @@ function createInitialSnapshot(device: DiscoveredDevice): DeviceSnapshot {
         snr: 9.5,
         unreadCount: 1,
         nodeType: "companion",
+        lat: 45.1462,
+        lon: 5.6388,
       },
       {
         id: "contact-camille",
@@ -186,6 +190,8 @@ function createInitialSnapshot(device: DiscoveredDevice): DeviceSnapshot {
         snr: 4.2,
         unreadCount: 1,
         nodeType: "companion",
+        lat: 45.2148,
+        lon: 5.7582,
       },
       {
         id: "contact-malo",
@@ -197,6 +203,8 @@ function createInitialSnapshot(device: DiscoveredDevice): DeviceSnapshot {
         snr: -2.5,
         unreadCount: 0,
         nodeType: "companion",
+        lat: 45.0984,
+        lon: 5.5812,
       },
       {
         id: "contact-relais-vercors",
@@ -208,6 +216,8 @@ function createInitialSnapshot(device: DiscoveredDevice): DeviceSnapshot {
         snr: 6.8,
         unreadCount: 0,
         nodeType: "repeater",
+        lat: 45.1479,
+        lon: 5.6391,
       },
     ],
     channels: [

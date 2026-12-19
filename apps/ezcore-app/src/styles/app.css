@@ -1,7 +1,46 @@
 @import "tailwindcss";
+@import "@heroui/styles";
+@import "maplibre-gl/dist/maplibre-gl.css";
 @import "@fontsource/ibm-plex-mono/400.css";
 @import "@fontsource/ibm-plex-mono/500.css";
 @import "./tokens.css";
+
+/* HeroUI v3 Theme Overrides — ezCORE Dark (Carbone / Graphite / Ardoise / Givre / Or pogo) */
+.dark,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #0a0a0b;
+  --foreground: #ececea;
+  --surface: #151517;
+  --surface-foreground: #ececea;
+  --surface-secondary: #1b1b1e;
+  --surface-secondary-foreground: #ececea;
+  --surface-tertiary: #222226;
+  --surface-tertiary-foreground: #ececea;
+  --overlay: #161619;
+  --overlay-foreground: #ececea;
+  --muted: #8e8d89;
+  --default: #1c1c1f;
+  --default-foreground: #ececea;
+  --accent: #ececea;
+  --accent-foreground: #0a0a0b;
+  --field-background: #151517;
+  --field-foreground: #ececea;
+  --field-placeholder: #8e8d89;
+  --border: #2b2b2e;
+  --separator: #2b2b2e;
+  --focus: #c9a54c;
+  --link: #ececea;
+  --success: #4fb87a;
+  --success-foreground: #0a0a0b;
+  --warning: #c9a54c;
+  --warning-foreground: #0a0a0b;
+  --danger: #d94c4c;
+  --danger-foreground: #ececea;
+  --segment: #1f1f23;
+  --segment-foreground: #ececea;
+  --radius: 0.625rem;
+}
 
 @theme {
   --color-carbone: #0a0a0b;

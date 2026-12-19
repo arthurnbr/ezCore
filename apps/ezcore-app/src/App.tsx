@@ -1,23 +1,24 @@
 import { AppShell } from "@/components/AppShell";
+import { CommandPalette } from "@/components/CommandPalette";
 import { bridge, isTauriRuntime } from "@/lib/bridge";
+import { EZ_EASE, pageVariants } from "@/lib/motion";
 import type {
   AdvertMode,
   AppSection,
   BleControlAction,
   ButtonConfig,
+  DeviceSettingsTab,
   DeviceSnapshot,
   DiscoveredDevice,
-  FirmwarePackage,
   LedConfig,
+  OfficialFirmwareRelease,
   OtaProgressEvent,
-  OtaTransport,
   PowerProfile,
 } from "@/lib/types";
 import { ConnectView } from "@/views/ConnectView";
 import { DeviceView } from "@/views/DeviceView";
+import { MapView } from "@/views/MapView";
 import { MessagesView } from "@/views/MessagesView";
-import { OtaView } from "@/views/OtaView";
-import * as Tooltip from "@radix-ui/react-tooltip";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -35,7 +36,16 @@ export function App() {
 
   const [snapshot, setSnapshot] = useState<DeviceSnapshot | null>(null);
   const [section, setSection] = useState<AppSection>("messages");
-  const [syncing, setSyncing] = useState(false);
+  const [deviceTab, setDeviceTab] = useState<DeviceSettingsTab | null>(null);
+  const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
+
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [contactsCollapsed, setContactsCollapsed] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+
+  const [refreshingNetwork, setRefreshingNetwork] = useState(false);
+  const [officialUpdate, setOfficialUpdate] = useState<OfficialFirmwareRelease | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [otaProgress, setOtaProgress] = useState<OtaProgressEvent | null>(null);
   const [toast, setToast] = useState<ToastNotice | null>(null);
 
@@ -62,6 +72,19 @@ export function App() {
     }
   }, []);
 
+  const checkOfficialUpdate = useCallback(async (snap: DeviceSnapshot) => {
+    setCheckingUpdate(true);
+    try {
+      const release = await bridge.checkOfficialFirmwareUpdate(
+        snap.caps.firmwareVersion,
+        snap.caps.hardwareRev,
+      );
+      setOfficialUpdate(release);
+    } finally {
+      setCheckingUpdate(false);
+    }
+  }, []);
+
   // Initialisation + abonnement aux événements backend Tauri / simulateur
   useEffect(() => {
     let active = true;
@@ -71,6 +94,7 @@ export function App() {
       if (!active) return;
       if (existing?.connected) {
         setSnapshot(existing);
+        void checkOfficialUpdate(existing);
       } else {
         await runScan();
       }
@@ -98,7 +122,7 @@ export function App() {
         if (ev.previousLink !== "disconnected" && ev.previousLink !== ev.activeLink) {
           notify(
             ev.activeLink === "usb"
-              ? "Bascule automatique sur le dock USB (BLE en veille)."
+              ? "Bascule automatique sur le dock USB."
               : "Dock retiré — reprise transparente en Bluetooth 5.",
           );
         }
@@ -139,16 +163,19 @@ export function App() {
         setOtaProgress(ev);
         if (ev.stage === "done") {
           void bridge.getSnapshot().then((fresh) => {
-            if (fresh) setSnapshot(fresh);
+            if (fresh) {
+              setSnapshot(fresh);
+              setOfficialUpdate(null);
+            }
           });
           notify(ev.message);
         }
       },
       onEzEvent: (ev) => {
         if (ev.kind === "low_batt") {
-          notify(`Batterie faible (${ev.arg} %) — pense à recharger ton tag.`);
+          notify(`Batterie faible (${ev.arg} %) — pose ton Traveler sur son dock.`);
         } else if (ev.kind === "button_pressed") {
-          notify("Bouton SW1 pressé sur le tag.");
+          notify("Bouton SW1 pressé sur ton ezCORE Traveler.");
         }
       },
     });
@@ -158,7 +185,29 @@ export function App() {
       unsubscribe();
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
-  }, [notify, runScan]);
+  }, [checkOfficialUpdate, notify, runScan]);
+
+  // Raccourcis clavier globaux : [ (sidebar), ] (contacts)
+  useEffect(() => {
+    if (!snapshot) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const isEditable =
+        target &&
+        (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
+      if (isEditable || event.metaKey || event.ctrlKey || event.altKey) return;
+
+      if (event.key === "[") {
+        event.preventDefault();
+        setSidebarCollapsed((prev) => !prev);
+      } else if (event.key === "]") {
+        event.preventDefault();
+        setContactsCollapsed((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [snapshot]);
 
   const handleEnableDemo = async () => {
     bridge.setDemoMode(true);
@@ -173,8 +222,10 @@ export function App() {
       const snap = await bridge.connectDevice(deviceId);
       setSnapshot(snap);
       setSection("messages");
+      setDeviceTab(null);
       setOtaProgress(null);
       notify(`Connecté à ${snap.node.name}`);
+      void checkOfficialUpdate(snap);
     } catch (err) {
       setConnectError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -185,23 +236,28 @@ export function App() {
   const handleDisconnect = async () => {
     await bridge.disconnectDevice();
     setSnapshot(null);
+    setOfficialUpdate(null);
     setOtaProgress(null);
+    setDeviceTab(null);
+    setSelectedConversationId(null);
     await runScan();
   };
 
-  const handleSync = async () => {
-    setSyncing(true);
+  // Action unifiée : synchronise contacts/canaux/messages + annonce locale silencieuse
+  const handleRefreshNetwork = async () => {
+    setRefreshingNetwork(true);
     try {
+      await bridge.sendSelfAdvert("zero_hop");
       const count = await bridge.syncMessages();
       const fresh = await bridge.getSnapshot();
       if (fresh) setSnapshot(fresh);
       notify(
         count > 0
-          ? `${count} message${count > 1 ? "s" : ""} synchronisé${count > 1 ? "s" : ""}.`
-          : "Contacts, canaux et file à jour.",
+          ? `Réseau actualisé — ${count} nouveau${count > 1 ? "x" : ""} message${count > 1 ? "s" : ""}.`
+          : "Réseau actualisé et présence annoncée.",
       );
     } finally {
-      setSyncing(false);
+      setRefreshingNetwork(false);
     }
   };
 
@@ -227,19 +283,43 @@ export function App() {
     });
   }, []);
 
-  const handleSendDirect = async (contactId: string, text: string) => {
+  const handleSendDirect = async (
+    contactId: string,
+    text: string,
+    replyTo?: { id: string; preview: string; sender: string },
+  ) => {
     const sent = await bridge.sendDirectMessage(contactId, text);
+    const enriched = replyTo
+      ? {
+          ...sent,
+          replyToId: replyTo.id,
+          replyToPreview: replyTo.preview,
+          replyToSender: replyTo.sender,
+        }
+      : sent;
     setSnapshot((prev) => {
       if (!prev) return prev;
-      return { ...prev, messages: [...prev.messages, sent] };
+      return { ...prev, messages: [...prev.messages, enriched] };
     });
   };
 
-  const handleSendChannel = async (channelIndex: number, text: string) => {
+  const handleSendChannel = async (
+    channelIndex: number,
+    text: string,
+    replyTo?: { id: string; preview: string; sender: string },
+  ) => {
     const sent = await bridge.sendChannelMessage(channelIndex, text);
+    const enriched = replyTo
+      ? {
+          ...sent,
+          replyToId: replyTo.id,
+          replyToPreview: replyTo.preview,
+          replyToSender: replyTo.sender,
+        }
+      : sent;
     setSnapshot((prev) => {
       if (!prev) return prev;
-      return { ...prev, messages: [...prev.messages, sent] };
+      return { ...prev, messages: [...prev.messages, enriched] };
     });
   };
 
@@ -290,7 +370,7 @@ export function App() {
   const handleSetPowerProfile = async (powerProfile: PowerProfile) => {
     await bridge.setPowerProfile(powerProfile);
     setSnapshot((prev) => (prev ? { ...prev, powerProfile } : prev));
-    notify("Profil d'énergie enregistré sur le tag.");
+    notify("Profil d'énergie enregistré.");
   };
 
   const handleSetLedConfig = async (ledConfig: LedConfig) => {
@@ -318,139 +398,179 @@ export function App() {
   const handlePowerOff = async () => {
     await bridge.powerOffDevice();
     setSnapshot(null);
-    notify("Tag éteint (System OFF).");
+    setOfficialUpdate(null);
+    setDeviceTab(null);
+    notify("ezCORE Traveler éteint.");
     await runScan();
   };
 
-  const handlePickPackage = async (): Promise<FirmwarePackage | null> => {
-    return bridge.pickFirmwareFile();
+  const handleStartOfficialOta = async (release: OfficialFirmwareRelease) => {
+    if (!snapshot) return;
+    const transport = snapshot.status.activeLink === "usb" ? "usb_serial_dfu" : "ble_ota_dfu";
+    await bridge.startOtaUpdate(release.package, transport, false);
   };
 
-  const handleStartOta = async (
-    pkg: FirmwarePackage,
-    transport: OtaTransport,
-    forceLowBatt: boolean,
-  ) => {
-    await bridge.startOtaUpdate(pkg, transport, forceLowBatt);
-  };
+  const handleOpenConversation = useCallback((conversationId: string) => {
+    setSelectedConversationId(conversationId);
+    setSection("messages");
+  }, []);
+
+  const handleSelectSection = useCallback((next: AppSection) => {
+    setSection(next);
+    if (next === "device") {
+      setDeviceTab(null);
+    }
+  }, []);
+
+  const handleSelectDeviceTabFromPalette = useCallback((tab: DeviceSettingsTab) => {
+    setSection("device");
+    setDeviceTab(tab);
+  }, []);
 
   return (
     <MotionConfig reducedMotion="user">
-      <Tooltip.Provider delayDuration={250}>
-        <div className="relative h-full w-full overflow-hidden bg-carbone">
-          <AnimatePresence mode="wait">
-            {!snapshot ? (
-              <motion.div
-                key="connect"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-                className="h-full w-full"
+      <div className="relative h-full w-full overflow-hidden bg-carbone text-givre">
+        <AnimatePresence mode="wait">
+          {!snapshot ? (
+            <motion.div
+              key="connect"
+              initial={{ opacity: 0, scale: 0.99 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.985 }}
+              transition={{ duration: 0.28, ease: EZ_EASE }}
+              className="h-full w-full"
+            >
+              <ConnectView
+                devices={devices}
+                scanning={scanning}
+                connectingId={connectingId}
+                demoMode={demoMode}
+                isTauri={isTauriRuntime()}
+                error={connectError}
+                onScan={() => void runScan()}
+                onConnect={(id) => void handleConnect(id)}
+                onEnableDemo={() => void handleEnableDemo()}
+              />
+            </motion.div>
+          ) : (
+            <motion.div
+              key="workspace"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.26, ease: EZ_EASE }}
+              className="h-full w-full"
+            >
+              <AppShell
+                snapshot={snapshot}
+                section={section}
+                sidebarCollapsed={sidebarCollapsed}
+                updateAvailable={Boolean(officialUpdate)}
+                onToggleSidebar={() => setSidebarCollapsed((prev) => !prev)}
+                onSelectSection={handleSelectSection}
+                onOpenCommandPalette={() => setPaletteOpen(true)}
               >
-                <ConnectView
-                  devices={devices}
-                  scanning={scanning}
-                  connectingId={connectingId}
-                  demoMode={demoMode}
-                  isTauri={isTauriRuntime()}
-                  error={connectError}
-                  onScan={() => void runScan()}
-                  onConnect={(id) => void handleConnect(id)}
-                  onEnableDemo={() => void handleEnableDemo()}
-                />
-              </motion.div>
-            ) : (
-              <motion.div
-                key="workspace"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-                className="h-full w-full"
-              >
-                <AppShell
-                  snapshot={snapshot}
-                  section={section}
-                  onSelectSection={setSection}
-                  onSync={() => void handleSync()}
-                  syncing={syncing}
-                  onDisconnect={() => void handleDisconnect()}
-                  onToggleDemoDock={
-                    snapshot.demoMode ? () => bridge.toggleDemoDockHandoff() : undefined
-                  }
-                >
-                  <AnimatePresence mode="wait" initial={false}>
-                    <motion.div
-                      key={section}
-                      initial={{ opacity: 0, y: 6 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -4 }}
-                      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                      className="h-full w-full"
-                    >
-                      {section === "messages" && (
-                        <MessagesView
-                          snapshot={snapshot}
-                          onSendDirect={handleSendDirect}
-                          onSendChannel={handleSendChannel}
-                          onSendAdvert={handleSendAdvert}
-                          onSync={handleSync}
-                          onMarkConversationRead={handleMarkConversationRead}
-                        />
-                      )}
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.div
+                    key={section}
+                    variants={pageVariants}
+                    initial="initial"
+                    animate="animate"
+                    exit="exit"
+                    className="h-full w-full"
+                  >
+                    {section === "messages" && (
+                      <MessagesView
+                        snapshot={snapshot}
+                        selectedConversationId={selectedConversationId}
+                        onSelectConversation={setSelectedConversationId}
+                        contactsCollapsed={contactsCollapsed}
+                        onToggleContacts={() => setContactsCollapsed((prev) => !prev)}
+                        refreshingNetwork={refreshingNetwork}
+                        onRefreshNetwork={handleRefreshNetwork}
+                        onSendDirect={handleSendDirect}
+                        onSendChannel={handleSendChannel}
+                        onMarkConversationRead={handleMarkConversationRead}
+                        onOpenCommandPalette={() => setPaletteOpen(true)}
+                      />
+                    )}
 
-                      {section === "device" && (
-                        <DeviceView
-                          snapshot={snapshot}
-                          onSetName={handleSetName}
-                          onSetRadioPreset={handleSetRadioPreset}
-                          onSetPowerProfile={handleSetPowerProfile}
-                          onSetLedConfig={handleSetLedConfig}
-                          onSetButtonConfig={handleSetButtonConfig}
-                          onSendAdvert={handleSendAdvert}
-                          onBleControl={handleBleControl}
-                          onPowerOff={handlePowerOff}
-                        />
-                      )}
+                    {section === "map" && (
+                      <MapView
+                        snapshot={snapshot}
+                        onOpenConversation={handleOpenConversation}
+                        onRefreshNetwork={handleRefreshNetwork}
+                        refreshingNetwork={refreshingNetwork}
+                      />
+                    )}
 
-                      {section === "ota" && (
-                        <OtaView
-                          snapshot={snapshot}
-                          progress={otaProgress}
-                          onPickPackage={handlePickPackage}
-                          onStartOta={handleStartOta}
-                          onResetOta={() => setOtaProgress(null)}
-                          onToggleDemoLowBattery={
-                            snapshot.demoMode ? () => bridge.toggleDemoLowBattery() : undefined
-                          }
-                        />
-                      )}
-                    </motion.div>
-                  </AnimatePresence>
-                </AppShell>
-              </motion.div>
-            )}
-          </AnimatePresence>
+                    {section === "device" && (
+                      <DeviceView
+                        snapshot={snapshot}
+                        activeTab={deviceTab}
+                        onSelectTab={setDeviceTab}
+                        officialUpdate={officialUpdate}
+                        checkingUpdate={checkingUpdate}
+                        onCheckOfficialUpdate={() => checkOfficialUpdate(snapshot)}
+                        otaProgress={otaProgress}
+                        onStartOfficialOta={handleStartOfficialOta}
+                        onResetOta={() => setOtaProgress(null)}
+                        onSetName={handleSetName}
+                        onSetRadioPreset={handleSetRadioPreset}
+                        onSetPowerProfile={handleSetPowerProfile}
+                        onSetLedConfig={handleSetLedConfig}
+                        onSetButtonConfig={handleSetButtonConfig}
+                        onSendAdvert={handleSendAdvert}
+                        onBleControl={handleBleControl}
+                        onPowerOff={handlePowerOff}
+                        onDisconnect={handleDisconnect}
+                        onToggleDemoDock={
+                          snapshot.demoMode ? () => bridge.toggleDemoDockHandoff() : undefined
+                        }
+                        onToggleDemoLowBattery={
+                          snapshot.demoMode ? () => bridge.toggleDemoLowBattery() : undefined
+                        }
+                      />
+                    )}
+                  </motion.div>
+                </AnimatePresence>
+              </AppShell>
 
-          {/* Notification discrète en bas à droite (Graphite / Ardoise / Givre) */}
-          <AnimatePresence>
-            {toast && (
-              <motion.output
-                key={toast.id}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 8 }}
-                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                aria-live="polite"
-                className="pointer-events-none fixed bottom-4 right-4 z-50 rounded-xl border border-ardoise bg-graphite px-3.5 py-2.5 font-mono text-[11px] text-givre shadow-xl"
-              >
-                {toast.text}
-              </motion.output>
-            )}
-          </AnimatePresence>
-        </div>
-      </Tooltip.Provider>
+              <CommandPalette
+                open={paletteOpen}
+                onOpenChange={setPaletteOpen}
+                snapshot={snapshot}
+                onSelectSection={handleSelectSection}
+                onSelectConversation={handleOpenConversation}
+                onSelectDeviceTab={handleSelectDeviceTabFromPalette}
+                onRefreshNetwork={() => void handleRefreshNetwork()}
+                onToggleSidebar={() => setSidebarCollapsed((prev) => !prev)}
+                onToggleContacts={() => setContactsCollapsed((prev) => !prev)}
+                onToggleDemoDock={
+                  snapshot.demoMode ? () => bridge.toggleDemoDockHandoff() : undefined
+                }
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Notification discrète en bas à droite */}
+        <AnimatePresence>
+          {toast && (
+            <motion.output
+              key={toast.id}
+              initial={{ opacity: 0, y: 12, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 8, scale: 0.97 }}
+              transition={{ duration: 0.22, ease: EZ_EASE }}
+              aria-live="polite"
+              className="pointer-events-none fixed right-5 bottom-5 z-50 rounded-xl border border-ardoise/90 bg-graphite/95 px-3.5 py-2.5 font-mono text-[11px] text-givre shadow-2xl backdrop-blur-xl"
+            >
+              {toast.text}
+            </motion.output>
+          )}
+        </AnimatePresence>
+      </div>
     </MotionConfig>
   );
 }

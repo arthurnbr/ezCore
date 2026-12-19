@@ -103,6 +103,8 @@ struct RadioConfigDto {
 struct NodeInfoDto {
     name: String,
     public_key_hex: String,
+    lat: Option<f64>,
+    lon: Option<f64>,
     radio: RadioConfigDto,
 }
 
@@ -133,6 +135,8 @@ struct ContactDto {
     snr: Option<f32>,
     unread_count: u16,
     node_type: String,
+    lat: Option<f64>,
+    lon: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -391,6 +395,8 @@ async fn build_snapshot(state: &AppState) -> DeviceSnapshotDto {
             NodeInfoDto {
                 name: info.node_name.clone(),
                 public_key_hex: hex::encode(info.pub_key),
+                lat: (info.lat_e6 != 0).then(|| f64::from(info.lat_e6) / 1_000_000.0),
+                lon: (info.lon_e6 != 0).then(|| f64::from(info.lon_e6) / 1_000_000.0),
                 radio: RadioConfigDto {
                     frequency_mhz: freq_mhz,
                     bandwidth_khz: bw_khz,
@@ -407,6 +413,8 @@ async fn build_snapshot(state: &AppState) -> DeviceSnapshotDto {
         None => NodeInfoDto {
             name: "ezCORE".into(),
             public_key_hex: String::new(),
+            lat: None,
+            lon: None,
             radio: RadioConfigDto {
                 frequency_mhz: 869.618,
                 bandwidth_khz: 62.5,
@@ -489,6 +497,8 @@ async fn build_snapshot(state: &AppState) -> DeviceSnapshotDto {
                 snr: None,
                 unread_count: 0,
                 node_type: node_type.into(),
+                lat: (c.lat_e6 != 0).then(|| f64::from(c.lat_e6) / 1_000_000.0),
+                lon: (c.lon_e6 != 0).then(|| f64::from(c.lon_e6) / 1_000_000.0),
             }
         })
         .collect();

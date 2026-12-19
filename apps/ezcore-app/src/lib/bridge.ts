@@ -10,8 +10,10 @@ import type {
   DiscoveredDevice,
   EzPushEvent,
   FirmwarePackage,
+  HardwareRev,
   LedConfig,
   LinkChangedEvent,
+  OfficialFirmwareRelease,
   OtaProgressEvent,
   OtaTransport,
   PowerProfile,
@@ -244,6 +246,48 @@ class EzCoreBridge {
   public async powerOffDevice(): Promise<void> {
     if (this.demoMode) return this.simulator.powerOffDevice();
     await this.invokeTauri<void>("power_off_device");
+  }
+
+  public async checkOfficialFirmwareUpdate(
+    currentVersion: string,
+    target: HardwareRev,
+  ): Promise<OfficialFirmwareRelease | null> {
+    // Simule une requête vers le serveur officiel updates.ezcore.io
+    await new Promise((resolve) => setTimeout(resolve, 650));
+
+    const latestVersion = "0.4.2";
+    const normalized = currentVersion.replace(/^v/i, "").trim();
+    if (normalized === latestVersion) {
+      return null;
+    }
+
+    const pkg: FirmwarePackage = {
+      path: `/firmware/dist/ezcore_${target}_v${latestVersion}_dfu.zip`,
+      fileName: `ezcore_${target}_v${latestVersion}_dfu.zip`,
+      format: "dfu_zip",
+      version: latestVersion,
+      target,
+      sizeBytes: 318_420,
+      sha256: "8d4a2f7e9c01b63e5210a94d7f3e8c21a5b9d0f4e6c78123a4b5c6d7e8f9012a",
+      releaseNotes: "Optimisation veille BLE montre (-14 % conso) et bascule dock instantanée.",
+    };
+
+    return {
+      version: latestVersion,
+      publishedAt: "19 déc. 2026",
+      sizeBytes: pkg.sizeBytes,
+      sha256: pkg.sha256,
+      channel: "stable",
+      summary:
+        "Améliore l'autonomie en veille Bluetooth, réduit la latence sur dock magnétique et affine la courbe PWM des LEDs.",
+      highlights: [
+        "Veille Bluetooth 5 optimisée (-14 % de consommation au repos)",
+        "Bascule USB ↔ BLE sans perte de trame au retrait du dock",
+        "Préréglage radio EU/FR Narrow CR8 par défaut",
+        "Correctif de stabilité sur la file hors-ligne LittleFS",
+      ],
+      package: pkg,
+    };
   }
 
   public async pickFirmwareFile(): Promise<FirmwarePackage | null> {
