@@ -61,6 +61,13 @@ public:
     uint8_t dfu_mode = 255;
     bool pwroff_scheduled = false;
 
+    ez_proto::EzPeerCapsTable peer_caps;
+    uint8_t last_rich_kind = 255; // 0 = channel, 1 = direct
+    uint8_t last_rich_ch = 255;
+    uint8_t last_rich_peer[6]{};
+    std::vector<uint8_t> last_rich_payload;
+    uint8_t rich_send_result = ez_proto::RESP_OK;
+
     ez_proto::Caps get_caps() override { return caps; }
     ez_proto::Status get_status() override { return status; }
 
@@ -88,6 +95,21 @@ public:
     bool schedule_power_off() override {
         pwroff_scheduled = true;
         return true;
+    }
+    size_t get_peer_caps_response(uint8_t* out, size_t out_cap) override {
+        return peer_caps.encode_response(out, out_cap);
+    }
+    uint8_t send_rich_channel(uint8_t ch_idx, const uint8_t* rich, size_t rich_len) override {
+        last_rich_kind = 0;
+        last_rich_ch = ch_idx;
+        last_rich_payload.assign(rich, rich + rich_len);
+        return rich_send_result;
+    }
+    uint8_t send_rich_direct(const uint8_t peer_prefix[6], const uint8_t* rich, size_t rich_len) override {
+        last_rich_kind = 1;
+        memcpy(last_rich_peer, peer_prefix, 6);
+        last_rich_payload.assign(rich, rich + rich_len);
+        return rich_send_result;
     }
 };
 
@@ -455,6 +477,161 @@ void test_power_curve_and_ble_params() {
     TEST_ASSERT_EQUAL_UINT16(1600, p_deep.adv_slow_0625);
 }
 
+// =============================================================================
+// 8. Rich Messaging & Peer Capabilities (Spec 05)
+// =============================================================================
+void test_rich_msg_id_crc32() {
+    // Golden IEEE 802.3 CRC32 vectors verified against zlib.crc32
+    const uint8_t zero_prefix[6] = {0, 0, 0, 0, 0, 0};
+    TEST_ASSERT_EQUAL_UINT32(0xE38A6876u, ez_proto::ez_compute_msg_id_32(zero_prefix, 0, "", 0));
+
+    const uint8_t prefix[6] = {0xA1, 0xB2, 0xC3, 0xD4, 0xE5, 0xF6};
+    const char* text = "Hello ezCORE!";
+    uint32_t id = ez_proto::ez_compute_msg_id_32(prefix, 1700000000u, text, strlen(text));
+    TEST_ASSERT_EQUAL_UINT32(0x4C921090u, id);
+
+    // Changing timestamp or text must change msg_id_32
+    TEST_ASSERT_TRUE(ez_proto::ez_compute_msg_id_32(prefix, 1700000001u, text, strlen(text)) != id);
+    TEST_ASSERT_TRUE(ez_proto::ez_compute_msg_id_32(prefix, 1700000000u, "Hello ezCORE?", strlen(text)) != id);
+}
+
+void test_rich_payload_validation() {
+    // Valid REACTION_ADD with 👍 (4-byte UTF-8: F0 9F 91 8D), total 12 bytes
+    const uint8_t valid_react[12] = {
+        0x45, 0x5A, 0x11,
+        0x90, 0x10, 0x92, 0x4C,
+        0x04,
+        0xF0, 0x9F, 0x91, 0x8D
+    };
+    TEST_ASSERT_TRUE(ez_proto::ez_is_rich_payload(valid_react, sizeof(valid_react)));
+
+    // Valid empty payload (len == 8, payload_len == 0)
+    const uint8_t valid_empty[8] = {0x45, 0x5A, 0x13, 1, 2, 3, 4, 0};
+    TEST_ASSERT_TRUE(ez_proto::ez_is_rich_payload(valid_empty, sizeof(valid_empty)));
+
+    // Valid max payload (len == 40, payload_len == 32)
+    uint8_t valid_max[40]{};
+    valid_max[0] = 0x45; valid_max[1] = 0x5A; valid_max[2] = 0x11; valid_max[7] = 32;
+    TEST_ASSERT_TRUE(ez_proto::ez_is_rich_payload(valid_max, sizeof(valid_max)));
+
+    // Reject: wrong magic, wrong version, length mismatch, payload_len > 32, nullptr/short
+    uint8_t bad_magic[12]; memcpy(bad_magic, valid_react, 12); bad_magic[0] = 0x44;
+    TEST_ASSERT_FALSE(ez_proto::ez_is_rich_payload(bad_magic, sizeof(bad_magic)));
+
+    uint8_t bad_ver[12]; memcpy(bad_ver, valid_react, 12); bad_ver[2] = 0x21;
+    TEST_ASSERT_FALSE(ez_proto::ez_is_rich_payload(bad_ver, sizeof(bad_ver)));
+
+    TEST_ASSERT_FALSE(ez_proto::ez_is_rich_payload(valid_react, 11));
+    TEST_ASSERT_FALSE(ez_proto::ez_is_rich_payload(valid_react, 7));
+    TEST_ASSERT_FALSE(ez_proto::ez_is_rich_payload(nullptr, 12));
+
+    uint8_t too_big[41]{};
+    too_big[0] = 0x45; too_big[1] = 0x5A; too_big[2] = 0x11; too_big[7] = 33;
+    TEST_ASSERT_FALSE(ez_proto::ez_is_rich_payload(too_big, sizeof(too_big)));
+
+    // AES zero-padded 16-byte decrypted LoRa buffer: strict check is false, extract returns 12
+    uint8_t padded[16]{};
+    memcpy(padded, valid_react, 12);
+    TEST_ASSERT_FALSE(ez_proto::ez_is_rich_payload(padded, sizeof(padded)));
+    TEST_ASSERT_EQUAL_UINT32(12, ez_proto::ez_extract_rich_payload_len(padded, sizeof(padded)));
+
+    // Non-zero trailing byte must be rejected by ez_extract_rich_payload_len
+    padded[15] = 0x01;
+    TEST_ASSERT_EQUAL_UINT32(0, ez_proto::ez_extract_rich_payload_len(padded, sizeof(padded)));
+}
+
+void test_peer_caps_table_and_dispatch() {
+    ez_proto::EzPeerCapsTable table;
+    TEST_ASSERT_EQUAL_UINT32(0, table.count());
+
+    const uint8_t p1[6] = {0x11, 0x22, 0x33, 0x44, 0x55, 0x66};
+    const uint8_t p2[6] = {0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF};
+    const uint8_t p3[6] = {0x01, 0x02, 0x03, 0x04, 0x05, 0x06};
+
+    TEST_ASSERT_EQUAL_UINT16(0, table.find(p1));
+    table.upsert(p1, ez_proto::EZ_DEFAULT_PEER_CAPS); // 0x1103
+    table.upsert(p2, ez_proto::EZ_DEVKIT_PEER_CAPS);  // 0x2103
+    TEST_ASSERT_EQUAL_UINT32(2, table.count());
+    TEST_ASSERT_EQUAL_UINT16(0x1103, table.find(p1));
+    TEST_ASSERT_EQUAL_UINT16(0x2103, table.find(p2));
+    TEST_ASSERT_EQUAL_UINT16(0, table.find(p3));
+
+    // Upsert existing peer updates caps in place without growing count
+    table.upsert(p1, 0x1107);
+    TEST_ASSERT_EQUAL_UINT32(2, table.count());
+    TEST_ASSERT_EQUAL_UINT16(0x1107, table.find(p1));
+
+    // Encode response: [0xE8, 0x02, p1(6), 0x07, 0x11, p2(6), 0x03, 0x21]
+    uint8_t enc[64];
+    size_t n = table.encode_response(enc, sizeof(enc));
+    assert_bytes_hex(enc, n, "e8021122334455660711aabbccddeeff0321");
+
+    // Truncation safety when max_len only fits 1 entry (10..17 bytes)
+    size_t n_trunc = table.encode_response(enc, 12);
+    assert_bytes_hex(enc, n_trunc, "e8011122334455660711");
+
+    // Capacity overflow (70 inserts -> keeps newest 64, evicts oldest 6)
+    table.clear();
+    for (uint8_t i = 0; i < 70; ++i) {
+        uint8_t px[6] = {i, 0, 0, 0, 0, 0xEE};
+        table.upsert(px, (uint16_t)(0x1100u | i));
+    }
+    TEST_ASSERT_EQUAL_UINT32(ez_proto::EzPeerCapsTable::CAPACITY, table.count());
+    uint8_t evicted[6] = {0, 0, 0, 0, 0, 0xEE};
+    uint8_t kept_first[6] = {6, 0, 0, 0, 0, 0xEE};
+    uint8_t kept_last[6] = {69, 0, 0, 0, 0, 0xEE};
+    TEST_ASSERT_EQUAL_UINT16(0, table.find(evicted));
+    TEST_ASSERT_EQUAL_UINT16(0x1106, table.find(kept_first));
+    TEST_ASSERT_EQUAL_UINT16(0x1145, table.find(kept_last));
+
+    // Dispatch 0xE8 & 0xE9 via MockHandler
+    MockHandler h;
+    h.peer_caps.upsert(p1, ez_proto::EZ_DEFAULT_PEER_CAPS);
+    uint8_t resp[64];
+
+    // 0xE8 EZ_GET_PEER_CAPS
+    {
+        auto req = from_hex("e8");
+        size_t rn = ez_proto::dispatch_command(req.data(), req.size(), h, resp, sizeof(resp));
+        assert_bytes_hex(resp, rn, "e8011122334455660311");
+    }
+
+    // 0xE9 EZ_SEND_RICH channel (ch_idx = 2, valid 12-byte REACTION_ADD)
+    {
+        auto req = from_hex("e90002455a119010924c04f09f918d");
+        size_t rn = ez_proto::dispatch_command(req.data(), req.size(), h, resp, sizeof(resp));
+        assert_bytes_hex(resp, rn, "00");
+        TEST_ASSERT_EQUAL_UINT8(0, h.last_rich_kind);
+        TEST_ASSERT_EQUAL_UINT8(2, h.last_rich_ch);
+        TEST_ASSERT_EQUAL_UINT32(12, h.last_rich_payload.size());
+    }
+
+    // 0xE9 EZ_SEND_RICH direct (peer p1, valid 12-byte REPLY_LINK)
+    {
+        auto req = from_hex("e901112233445566455a139010924c0401020304");
+        size_t rn = ez_proto::dispatch_command(req.data(), req.size(), h, resp, sizeof(resp));
+        assert_bytes_hex(resp, rn, "00");
+        TEST_ASSERT_EQUAL_UINT8(1, h.last_rich_kind);
+        TEST_ASSERT_EQUAL_UINT8_ARRAY(p1, h.last_rich_peer, 6);
+        TEST_ASSERT_EQUAL_UINT32(12, h.last_rich_payload.size());
+    }
+
+    // 0xE9 EZ_SEND_RICH invalid rich magic -> ERR_ILLEGAL_ARG (0x01 0x04)
+    {
+        auto req = from_hex("e90000445a119010924c04f09f918d");
+        size_t rn = ez_proto::dispatch_command(req.data(), req.size(), h, resp, sizeof(resp));
+        assert_bytes_hex(resp, rn, "0104");
+    }
+
+    // 0xE9 EZ_SEND_RICH target not found -> ERR_NOT_FOUND (0x01 0x02)
+    {
+        h.rich_send_result = ez_proto::ERR_NOT_FOUND;
+        auto req = from_hex("e901aabbccddeeff455a139010924c0401020304");
+        size_t rn = ez_proto::dispatch_command(req.data(), req.size(), h, resp, sizeof(resp));
+        assert_bytes_hex(resp, rn, "0102");
+    }
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_vectors_usb_frames);
@@ -465,5 +642,8 @@ int main() {
     RUN_TEST(test_button_holds_and_stuck_guard);
     RUN_TEST(test_queue_circular_and_persistence);
     RUN_TEST(test_power_curve_and_ble_params);
+    RUN_TEST(test_rich_msg_id_crc32);
+    RUN_TEST(test_rich_payload_validation);
+    RUN_TEST(test_peer_caps_table_and_dispatch);
     return UNITY_END();
 }

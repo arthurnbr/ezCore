@@ -41,6 +41,13 @@ export interface MessagesViewProps {
     text: string,
     replyTo?: { id: string; preview: string; sender: string },
   ) => Promise<void>;
+  onToggleReaction: (
+    conversationId: string,
+    conversationKind: "direct" | "channel",
+    targetMsg: ChatMessage,
+    emoji: string,
+    added: boolean,
+  ) => Promise<void> | void;
   onMarkConversationRead: (conversationId: string) => void;
   onOpenCommandPalette?: () => void;
   composerFocusToken?: number;
@@ -127,13 +134,14 @@ export function MessagesView({
   onRefreshNetwork,
   onSendDirect,
   onSendChannel,
+  onToggleReaction,
   onMarkConversationRead,
   composerFocusToken,
 }: MessagesViewProps) {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [replyTo, setReplyTo] = useState<ReplyTarget | null>(null);
-  const [localReactions, setLocalReactions] = useState<Record<string, string[]>>({});
+  const [myReactions, setMyReactions] = useState<Record<string, string[]>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [isNearBottom, setIsNearBottom] = useState(true);
   const [showQueueBanner, setShowQueueBanner] = useState(snapshot.offlineQueueSyncedCount > 0);
@@ -176,6 +184,12 @@ export function MessagesView({
     () => snapshot.channels.find((ch) => `channel-${ch.index}` === effectiveSelectedId) ?? null,
     [snapshot.channels, effectiveSelectedId],
   );
+
+  // Adaptive rich messaging capabilities per 05-rich-messaging-and-peer-caps.md:
+  // Channels always support rich payloads over PAYLOAD_TYPE_GRP_DATA;
+  // 1-to-1 direct chats require ezCoreCaps advertised by the peer.
+  const canUseRichReply = activeChannel ? true : Boolean(activeContact?.ezCoreCaps?.richReply);
+  const canUseReactions = activeChannel ? true : Boolean(activeContact?.ezCoreCaps?.reactions);
 
   const lastMessageByConversation = useMemo(() => {
     const map = new Map<string, ChatMessage>();
@@ -227,6 +241,13 @@ export function MessagesView({
     }
   }, [effectiveSelectedId, onMarkConversationRead]);
 
+  // Clear reply target if switching to or updating a peer that does not support rich replies
+  useEffect(() => {
+    if (!canUseRichReply) {
+      setReplyTo(null);
+    }
+  }, [canUseRichReply]);
+
   // Auto-focus composer whenever selecting a conversation (click or Ctrl+K)
   useEffect(() => {
     if (!effectiveSelectedId || composerFocusToken === undefined) return;
@@ -272,15 +293,19 @@ export function MessagesView({
     [onSelectConversation, onMarkConversationRead],
   );
 
-  const handleReply = useCallback((msg: ChatMessage) => {
-    const cleanPreview = msg.text.replace(/\s+/g, " ").trim().slice(0, 110);
-    setReplyTo({
-      id: msg.id,
-      preview: cleanPreview,
-      sender: msg.outgoing ? "Toi" : msg.senderName,
-    });
-    textareaRef.current?.focus();
-  }, []);
+  const handleReply = useCallback(
+    (msg: ChatMessage) => {
+      if (!canUseRichReply) return;
+      const cleanPreview = msg.text.replace(/\s+/g, " ").trim().slice(0, 110);
+      setReplyTo({
+        id: msg.id,
+        preview: cleanPreview,
+        sender: msg.outgoing ? "Toi" : msg.senderName,
+      });
+      textareaRef.current?.focus();
+    },
+    [canUseRichReply],
+  );
 
   const handleCopy = useCallback(async (msg: ChatMessage) => {
     try {
@@ -294,22 +319,31 @@ export function MessagesView({
     }
   }, []);
 
-  const handleToggleReaction = useCallback((messageId: string, emoji: string) => {
-    setLocalReactions((prev) => {
-      const existing = prev[messageId] ?? [];
-      const next = existing.includes(emoji)
-        ? existing.filter((e) => e !== emoji)
-        : [...existing, emoji];
-      return { ...prev, [messageId]: next };
-    });
-  }, []);
+  const handleToggleReaction = useCallback(
+    (msg: ChatMessage, emoji: string) => {
+      if (!canUseReactions) return;
+      const existing = msg.reactions ?? [];
+      const added = !existing.includes(emoji);
+      setMyReactions((prev) => {
+        const mine = prev[msg.id] ?? [];
+        const next = added
+          ? mine.includes(emoji)
+            ? mine
+            : [...mine, emoji]
+          : mine.filter((e) => e !== emoji);
+        return { ...prev, [msg.id]: next };
+      });
+      void onToggleReaction(msg.conversationId, msg.conversationKind, msg, emoji, added);
+    },
+    [canUseReactions, onToggleReaction],
+  );
 
   const handleSend = useCallback(async () => {
     const trimmed = draft.trim();
     if (!trimmed || bytesRemaining < 0 || sending) return;
     if (!activeChannel && !activeContact) return;
 
-    const currentReply = replyTo ?? undefined;
+    const currentReply = canUseRichReply ? (replyTo ?? undefined) : undefined;
     setSending(true);
     try {
       if (activeChannel) {
@@ -331,6 +365,7 @@ export function MessagesView({
     sending,
     activeChannel,
     activeContact,
+    canUseRichReply,
     replyTo,
     onSendChannel,
     onSendDirect,
@@ -677,7 +712,11 @@ export function MessagesView({
                   const isFirstInGroup = !isSameSenderAsPrev;
                   const isLastInGroup = !isSameSenderAsNext;
 
-                  const mergedReactions = mergeReactions(msg.reactions, localReactions[msg.id]);
+                  const mineList = myReactions[msg.id] ?? [];
+                  const displayReactions = (msg.reactions ?? []).map((emoji) => ({
+                    emoji,
+                    mine: mineList.includes(emoji),
+                  }));
 
                   return (
                     <div key={msg.id}>
@@ -696,8 +735,10 @@ export function MessagesView({
                         animateEntrance={!initialMessageIdsRef.current.has(msg.id)}
                         isFirstInGroup={isFirstInGroup}
                         isLastInGroup={isLastInGroup}
-                        reactions={mergedReactions}
+                        reactions={displayReactions}
                         copied={copiedId === msg.id}
+                        canUseRichReply={canUseRichReply}
+                        canUseReactions={canUseReactions}
                         onReply={handleReply}
                         onCopy={handleCopy}
                         onToggleReaction={handleToggleReaction}
@@ -834,40 +875,18 @@ export function MessagesView({
   );
 }
 
-function mergeReactions(
-  base: string[] | undefined,
-  local: string[] | undefined,
-): Array<{ emoji: string; count: number; mine: boolean }> {
-  const counts = new Map<string, { count: number; mine: boolean }>();
-  if (base) {
-    for (const emoji of base) {
-      const current = counts.get(emoji) ?? { count: 0, mine: false };
-      counts.set(emoji, { count: current.count + 1, mine: current.mine });
-    }
-  }
-  if (local) {
-    for (const emoji of local) {
-      const current = counts.get(emoji) ?? { count: 0, mine: false };
-      counts.set(emoji, { count: current.count + 1, mine: true });
-    }
-  }
-  return Array.from(counts.entries()).map(([emoji, info]) => ({
-    emoji,
-    count: info.count,
-    mine: info.mine,
-  }));
-}
-
 interface MessageRowProps {
   msg: ChatMessage;
   animateEntrance: boolean;
   isFirstInGroup: boolean;
   isLastInGroup: boolean;
-  reactions: Array<{ emoji: string; count: number; mine: boolean }>;
+  reactions: Array<{ emoji: string; mine: boolean }>;
   copied: boolean;
+  canUseRichReply: boolean;
+  canUseReactions: boolean;
   onReply: (msg: ChatMessage) => void;
   onCopy: (msg: ChatMessage) => Promise<void>;
-  onToggleReaction: (messageId: string, emoji: string) => void;
+  onToggleReaction: (msg: ChatMessage, emoji: string) => void;
 }
 
 function MessageRow({
@@ -877,6 +896,8 @@ function MessageRow({
   isLastInGroup,
   reactions,
   copied,
+  canUseRichReply,
+  canUseReactions,
   onReply,
   onCopy,
   onToggleReaction,
@@ -957,24 +978,26 @@ function MessageRow({
               : "pointer-events-none translate-y-0.5 scale-[0.96] opacity-0 group-hover/msg:pointer-events-auto group-hover/msg:translate-y-0 group-hover/msg:scale-100 group-hover/msg:opacity-100 group-focus-within/msg:pointer-events-auto group-focus-within/msg:translate-y-0 group-focus-within/msg:scale-100 group-focus-within/msg:opacity-100"
           }`}
         >
-          <Tooltip delay={300} closeDelay={0}>
-            <Button
-              isIconOnly
-              size="sm"
-              variant="ghost"
-              aria-label="Répondre"
-              onPress={() => onReply(msg)}
-              className="h-6 w-6 min-w-6 rounded-lg text-cendre hover:bg-carbone/70 hover:text-givre"
-            >
-              <Reply className="h-3.5 w-3.5" />
-            </Button>
-            <Tooltip.Content
-              placement="top"
-              className="rounded-lg border border-ardoise bg-graphite px-2 py-1 text-[11px] text-givre shadow-lg"
-            >
-              Répondre
-            </Tooltip.Content>
-          </Tooltip>
+          {canUseRichReply && (
+            <Tooltip delay={300} closeDelay={0}>
+              <Button
+                isIconOnly
+                size="sm"
+                variant="ghost"
+                aria-label="Répondre"
+                onPress={() => onReply(msg)}
+                className="h-6 w-6 min-w-6 rounded-lg text-cendre hover:bg-carbone/70 hover:text-givre"
+              >
+                <Reply className="h-3.5 w-3.5" />
+              </Button>
+              <Tooltip.Content
+                placement="top"
+                className="rounded-lg border border-ardoise bg-graphite px-2 py-1 text-[11px] text-givre shadow-lg"
+              >
+                Répondre
+              </Tooltip.Content>
+            </Tooltip>
+          )}
 
           <Tooltip delay={300} closeDelay={0}>
             <Button
@@ -999,38 +1022,40 @@ function MessageRow({
             </Tooltip.Content>
           </Tooltip>
 
-          <Popover isOpen={reactionMenuOpen} onOpenChange={setReactionMenuOpen}>
-            <Button
-              isIconOnly
-              size="sm"
-              variant="ghost"
-              aria-label="Réagir"
-              className="h-6 w-6 min-w-6 rounded-lg text-cendre hover:bg-carbone/70 hover:text-givre"
-            >
-              <SmilePlus className="h-3.5 w-3.5" />
-            </Button>
-            <Popover.Content
-              placement="top"
-              offset={6}
-              className="rounded-xl border border-ardoise bg-graphite/95 p-1 shadow-[0_8px_24px_rgba(0,0,0,0.5)] backdrop-blur-md"
-            >
-              <Popover.Dialog className="flex items-center gap-0.5 p-0 outline-none">
-                {QUICK_REACTIONS.map((emoji) => (
-                  <button
-                    key={emoji}
-                    type="button"
-                    onClick={() => {
-                      onToggleReaction(msg.id, emoji);
-                      setReactionMenuOpen(false);
-                    }}
-                    className="flex h-7 w-7 items-center justify-center rounded-lg text-[14px] transition-transform hover:scale-110 hover:bg-carbone/70"
-                  >
-                    {emoji}
-                  </button>
-                ))}
-              </Popover.Dialog>
-            </Popover.Content>
-          </Popover>
+          {canUseReactions && (
+            <Popover isOpen={reactionMenuOpen} onOpenChange={setReactionMenuOpen}>
+              <Button
+                isIconOnly
+                size="sm"
+                variant="ghost"
+                aria-label="Réagir"
+                className="h-6 w-6 min-w-6 rounded-lg text-cendre hover:bg-carbone/70 hover:text-givre"
+              >
+                <SmilePlus className="h-3.5 w-3.5" />
+              </Button>
+              <Popover.Content
+                placement="top"
+                offset={6}
+                className="rounded-xl border border-ardoise bg-graphite/95 p-1 shadow-[0_8px_24px_rgba(0,0,0,0.5)] backdrop-blur-md"
+              >
+                <Popover.Dialog className="flex items-center gap-0.5 p-0 outline-none">
+                  {QUICK_REACTIONS.map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      onClick={() => {
+                        onToggleReaction(msg, emoji);
+                        setReactionMenuOpen(false);
+                      }}
+                      className="flex h-7 w-7 items-center justify-center rounded-lg text-[14px] transition-transform hover:scale-110 hover:bg-carbone/70"
+                    >
+                      {emoji}
+                    </button>
+                  ))}
+                </Popover.Dialog>
+              </Popover.Content>
+            </Popover>
+          )}
 
           <Popover isOpen={infoOpen} onOpenChange={setInfoOpen}>
             <Button
@@ -1110,19 +1135,19 @@ function MessageRow({
             msg.outgoing ? "justify-end" : "justify-start"
           }`}
         >
-          {reactions.map(({ emoji, count, mine }) => (
+          {reactions.map(({ emoji, mine }) => (
             <button
               key={emoji}
               type="button"
-              onClick={() => onToggleReaction(msg.id, emoji)}
-              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition-colors ${
+              disabled={!canUseReactions}
+              onClick={() => onToggleReaction(msg, emoji)}
+              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition-colors disabled:cursor-default ${
                 mine
                   ? "border-pogo/45 bg-pogo/10 text-givre"
                   : "border-ardoise/80 bg-graphite/80 text-cendre hover:border-givre/30 hover:text-givre"
               }`}
             >
               <span>{emoji}</span>
-              {count > 1 && <span className="font-mono text-[10px]">{count}</span>}
             </button>
           ))}
         </div>

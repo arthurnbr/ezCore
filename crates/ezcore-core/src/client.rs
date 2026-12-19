@@ -4,14 +4,16 @@
 //! request-response frames from asynchronous tag push notifications (`PushMsgWaiting`,
 //! `PushSendConfirmed`, `PushAdvert`, `EzEvent`).
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use ezcore_proto::{
     BattAndStorage, BleControlAction, ButtonConfig, ChannelInfo, ChannelMessage, Contact,
-    ContactMessage, DeviceInfo, DfuMode, EzCapabilities, EzCommand, EzEvent, EzStatus,
-    IncomingFrame, LedConfig, MeshCoreCommand, MeshCoreErrCode, PUB_KEY_PREFIX_SIZE, PUB_KEY_SIZE,
-    PacketStats, PowerProfile, RadioStats, SelfInfo, SendConfirmed, SentAck, TXT_TYPE_PLAIN,
+    ContactMessage, DeviceInfo, DfuMode, EzCapabilities, EzCommand, EzEvent, EzOpcode, EzPeerCaps,
+    EzPeerCapsEntry, EzResponse, EzRichPayload, EzRichPush, EzRichTarget, EzStatus, IncomingFrame,
+    LedConfig, MeshCoreCommand, MeshCoreErrCode, PUB_KEY_PREFIX_SIZE, PUB_KEY_SIZE, PacketStats,
+    PowerProfile, RadioStats, SelfInfo, SendConfirmed, SentAck, TXT_TYPE_PLAIN,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -80,6 +82,7 @@ pub struct NodeSnapshot {
     pub device_info: Option<DeviceInfo>,
     pub ez_status: Option<EzStatus>,
     pub contacts: Vec<Contact>,
+    pub peer_caps: BTreeMap<[u8; PUB_KEY_PREFIX_SIZE], EzPeerCaps>,
     pub channels: Vec<ChannelInfo>,
     pub unread_count: u16,
 }
@@ -94,6 +97,7 @@ pub enum ClientEvent {
     DeliveryConfirmed(SendConfirmed),
     ContactUpdated(Contact),
     EzEvent(EzEvent),
+    RichReceived(EzRichPush),
     OtaProgress(OtaProgress),
     MessagesWaiting,
     AdvertReceived([u8; PUB_KEY_SIZE]),
@@ -106,6 +110,7 @@ struct ClientState {
     device_info: Option<DeviceInfo>,
     ez_status: Option<EzStatus>,
     contacts: Vec<Contact>,
+    peer_caps: BTreeMap<[u8; PUB_KEY_PREFIX_SIZE], EzPeerCaps>,
     channels: Vec<ChannelInfo>,
     unread_count: u16,
 }
@@ -157,6 +162,7 @@ impl EzCoreClient {
                 device_info: None,
                 ez_status: None,
                 contacts: Vec::new(),
+                peer_caps: BTreeMap::new(),
                 channels: Vec::new(),
                 unread_count: 0,
             }),
@@ -205,6 +211,7 @@ impl EzCoreClient {
             device_info: st.device_info.clone(),
             ez_status: st.ez_status.clone(),
             contacts: st.contacts.clone(),
+            peer_caps: st.peer_caps.clone(),
             channels: st.channels.clone(),
             unread_count: st.unread_count,
         }
@@ -353,42 +360,54 @@ impl EzCoreClient {
 
     /// Fetch the node's contact list (`CMD_GET_CONTACTS`).
     pub async fn sync_contacts(&self) -> Result<Vec<Contact>, ClientError> {
-        let _lock = self.cmd_lock.lock().await;
-        let (tx, mut rx) = mpsc::unbounded_channel();
-        let _guard = self.install_pending(tx);
+        let contacts = {
+            let _lock = self.cmd_lock.lock().await;
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            let _guard = self.install_pending(tx);
 
-        self.shared
-            .mux
-            .send_payload(&MeshCoreCommand::GetContacts { since: None }.to_bytes())
-            .await?;
+            self.shared
+                .mux
+                .send_payload(&MeshCoreCommand::GetContacts { since: None }.to_bytes())
+                .await?;
 
-        let mut contacts = Vec::new();
-        loop {
-            let frame = tokio::time::timeout(DEFAULT_CMD_TIMEOUT, rx.recv())
-                .await
-                .map_err(|_| ClientError::Timeout("EndOfContacts".into()))?
-                .ok_or(ClientError::Closed)?;
+            let mut contacts = Vec::new();
+            loop {
+                let frame = tokio::time::timeout(DEFAULT_CMD_TIMEOUT, rx.recv())
+                    .await
+                    .map_err(|_| ClientError::Timeout("EndOfContacts".into()))?
+                    .ok_or(ClientError::Closed)?;
 
-            match frame {
-                IncomingFrame::ContactsStart { .. } => continue,
-                IncomingFrame::Contact(contact) => {
-                    let _ = self
-                        .shared
-                        .events_tx
-                        .send(ClientEvent::ContactUpdated(contact.clone()));
-                    contacts.push(contact);
-                }
-                IncomingFrame::EndOfContacts { .. } => break,
-                IncomingFrame::Err(code) => return Err(ClientError::DeviceError(code)),
-                other => {
-                    return Err(ClientError::UnexpectedResponse(format!(
-                        "unexpected frame during sync_contacts: {other:?}"
-                    )));
+                match frame {
+                    IncomingFrame::ContactsStart { .. } => continue,
+                    IncomingFrame::Contact(contact) => {
+                        let _ = self
+                            .shared
+                            .events_tx
+                            .send(ClientEvent::ContactUpdated(contact.clone()));
+                        contacts.push(contact);
+                    }
+                    IncomingFrame::EndOfContacts { .. } => break,
+                    IncomingFrame::Err(code) => return Err(ClientError::DeviceError(code)),
+                    other => {
+                        return Err(ClientError::UnexpectedResponse(format!(
+                            "unexpected frame during sync_contacts: {other:?}"
+                        )));
+                    }
                 }
             }
-        }
+            contacts
+        };
 
         self.shared.state.write().await.contacts = contacts.clone();
+
+        let is_ezcore = matches!(
+            self.shared.state.read().await.device_mode,
+            Some(DeviceMode::EzCore(_))
+        );
+        if is_ezcore {
+            let _ = self.get_peer_caps().await;
+        }
+
         Ok(contacts)
     }
 
@@ -749,6 +768,95 @@ impl EzCoreClient {
         .await
     }
 
+    /// Fetch the list of detected ezCORE peer capabilities (`EZ_GET_PEER_CAPS`, `0xE8`).
+    ///
+    /// Gracefully returns `Ok(Vec::new())` on standard MeshCore nodes or older firmware
+    /// that does not support `0xE8`.
+    pub async fn get_peer_caps(&self) -> Result<Vec<EzPeerCapsEntry>, ClientError> {
+        if matches!(
+            self.shared.state.read().await.device_mode,
+            Some(DeviceMode::StandardMeshCore)
+        ) {
+            return Ok(Vec::new());
+        }
+
+        let frame = match self
+            .request_matching(
+                &EzCommand::GetPeerCaps.to_bytes(),
+                DEFAULT_CMD_TIMEOUT,
+                "EzPeerCaps",
+                |f| {
+                    matches!(
+                        f,
+                        IncomingFrame::Unknown { opcode, .. }
+                            if *opcode == EzOpcode::GetPeerCaps as u8
+                    ) || matches!(f, IncomingFrame::Err(_))
+                },
+            )
+            .await
+        {
+            Ok(frame) => frame,
+            Err(ClientError::Timeout(_)) => {
+                debug!("EZ_GET_PEER_CAPS timed out; treating as unsupported");
+                return Ok(Vec::new());
+            }
+            Err(err) => return Err(err),
+        };
+
+        match frame {
+            IncomingFrame::Unknown { opcode, data } if opcode == EzOpcode::GetPeerCaps as u8 => {
+                let mut raw = Vec::with_capacity(1 + data.len());
+                raw.push(opcode);
+                raw.extend_from_slice(&data);
+                match EzResponse::from_bytes(&raw) {
+                    Ok(EzResponse::PeerCaps(entries)) => {
+                        let mut st = self.shared.state.write().await;
+                        st.peer_caps.clear();
+                        for entry in &entries {
+                            st.peer_caps.insert(entry.pub_key_prefix, entry.caps);
+                        }
+                        Ok(entries)
+                    }
+                    Ok(other) => Err(ClientError::UnexpectedResponse(format!(
+                        "expected PeerCaps, got {other:?}"
+                    ))),
+                    Err(err) => Err(ClientError::Protocol(format!("{err:?}"))),
+                }
+            }
+            IncomingFrame::Err(MeshCoreErrCode::UnsupportedCmd) => {
+                debug!("EZ_GET_PEER_CAPS unsupported by firmware");
+                Ok(Vec::new())
+            }
+            IncomingFrame::Err(code) => Err(ClientError::DeviceError(code)),
+            other => Err(ClientError::UnexpectedResponse(format!(
+                "expected EzPeerCaps, got {other:?}"
+            ))),
+        }
+    }
+
+    /// Send a rich messaging payload (`EZ_SEND_RICH`, `0xE9`) to a channel or direct contact.
+    pub async fn send_rich(
+        &self,
+        target: EzRichTarget,
+        payload: EzRichPayload,
+    ) -> Result<(), ClientError> {
+        self.ensure_ezcore_allowed().await?;
+        match self
+            .request_one(
+                &EzCommand::SendRich { target, payload }.to_bytes(),
+                DEFAULT_CMD_TIMEOUT,
+                "SendRich",
+            )
+            .await?
+        {
+            IncomingFrame::Ok | IncomingFrame::Sent(_) => Ok(()),
+            IncomingFrame::Err(code) => Err(ClientError::DeviceError(code)),
+            other => Err(ClientError::UnexpectedResponse(format!(
+                "expected Ok/Sent for SendRich, got {other:?}"
+            ))),
+        }
+    }
+
     // -----------------------------------------------------------------------
     // Internal Request / Response Plumbing
     // -----------------------------------------------------------------------
@@ -914,6 +1022,23 @@ async fn dispatch_incoming(shared: &ClientShared, frame: IncomingFrame) {
             let _ = shared.events_tx.send(ClientEvent::EzEvent(*ev));
             return;
         }
+        IncomingFrame::Unknown { opcode, data } if *opcode == EzOpcode::PushRich as u8 => {
+            let mut raw = Vec::with_capacity(1 + data.len());
+            raw.push(*opcode);
+            raw.extend_from_slice(data);
+            match EzResponse::from_bytes(&raw) {
+                Ok(EzResponse::PushRich(push)) => {
+                    let _ = shared.events_tx.send(ClientEvent::RichReceived(push));
+                }
+                Ok(other) => {
+                    warn!(?other, "unexpected decoded EzResponse for 0xEA frame");
+                }
+                Err(err) => {
+                    warn!(?err, "failed to decode incoming EZ_PUSH_RICH (0xEA) frame");
+                }
+            }
+            return;
+        }
         _ => {}
     }
 
@@ -983,6 +1108,8 @@ mod tests {
         last_ble_action: Option<BleControlAction>,
         powered_off: bool,
         dfu_entered: Option<(DfuMode, bool)>,
+        peer_caps: Vec<EzPeerCapsEntry>,
+        sent_rich: Vec<(EzRichTarget, EzRichPayload)>,
     }
 
     struct VirtualTagTransport {
@@ -1013,6 +1140,11 @@ mod tests {
                     last_ble_action: None,
                     powered_off: false,
                     dfu_entered: None,
+                    peer_caps: vec![EzPeerCapsEntry {
+                        pub_key_prefix: [0xAA; 6],
+                        caps: EzPeerCaps::new(true, true, false, 1, 1),
+                    }],
+                    sent_rich: Vec::new(),
                 }),
                 rx: Mutex::new(rx),
                 tx,
@@ -1171,7 +1303,7 @@ mod tests {
                 b.extend_from_slice(&24u32.to_le_bytes());
                 b.extend_from_slice(&512u32.to_le_bytes());
                 replies.push(b);
-            } else if (0xE0..=0xE7).contains(&op) {
+            } else if (0xE0..=0xE9).contains(&op) {
                 match st.mode {
                     SimMode::StandardSilent => {
                         // Simulate standard MeshCore firmware ignoring unknown opcode
@@ -1238,6 +1370,13 @@ mod tests {
                             st.powered_off = true;
                             replies.push(vec![MeshCoreResp::Ok as u8]);
                         }
+                        Ok(EzCommand::GetPeerCaps) => {
+                            replies.push(EzResponse::PeerCaps(st.peer_caps.clone()).to_bytes());
+                        }
+                        Ok(EzCommand::SendRich { target, payload }) => {
+                            st.sent_rich.push((target, payload));
+                            replies.push(vec![MeshCoreResp::Ok as u8]);
+                        }
                         Err(_) => {
                             replies.push(vec![
                                 MeshCoreResp::Err as u8,
@@ -1300,11 +1439,21 @@ mod tests {
         assert_eq!(hs.ez_status, Some(healthy_status()));
         assert_eq!(mux.device_identity().await, Some(hs.self_info.pub_key));
 
-        // 2. Contacts & Channels sync
+        // 2. Contacts & Channels sync (also refreshes ezCORE peer caps)
         let contacts = client.sync_contacts().await.expect("sync contacts");
         assert_eq!(contacts.len(), 2);
         assert_eq!(contacts[0].name, "Alice");
         assert_eq!(contacts[1].name, "Bob");
+        let snap = client.snapshot().await;
+        let alice_caps = snap
+            .peer_caps
+            .get(&[0xAA; 6])
+            .copied()
+            .expect("alice peer caps populated");
+        assert!(alice_caps.supports_rich_reply());
+        assert!(alice_caps.supports_reactions());
+        assert_eq!(alice_caps.hw_family(), 1);
+        assert!(!snap.peer_caps.contains_key(&[0xBB; 6]));
 
         let channels = client.sync_channels(8).await.expect("sync channels");
         assert_eq!(channels.len(), 2);
@@ -1410,6 +1559,37 @@ mod tests {
         }
         assert!(saw_btn);
 
+        // 7b. Rich messaging send & async 0xEA PushRich
+        let rich_payload = EzRichPayload::reaction_add(0x1234_5678, "🔥");
+        client
+            .send_rich(EzRichTarget::Direct([0xAA; 6]), rich_payload.clone())
+            .await
+            .expect("send rich direct");
+        let reply_payload = EzRichPayload::reply_link(0xDEAD_BEEF, 0xCAFE_BABE);
+        client
+            .send_rich(EzRichTarget::Channel(0), reply_payload.clone())
+            .await
+            .expect("send rich channel");
+
+        let push = EzRichPush {
+            target: EzRichTarget::Direct([0xAA; 6]),
+            sender_prefix: [0xAA; 6],
+            payload: EzRichPayload::reaction_add(0x1234_5678, "👍"),
+        };
+        tag.push_async(EzResponse::PushRich(push.clone()).to_bytes())
+            .await;
+        let mut received_rich = None;
+        let rich_deadline = tokio::time::Instant::now() + Duration::from_secs(1);
+        while tokio::time::Instant::now() < rich_deadline {
+            if let Ok(Ok(ClientEvent::RichReceived(p))) =
+                tokio::time::timeout(Duration::from_millis(100), events.recv()).await
+            {
+                received_rich = Some(p);
+                break;
+            }
+        }
+        assert_eq!(received_rich, Some(push));
+
         client.power_off().await.expect("power off");
         {
             let st = tag.sim.lock().await;
@@ -1417,6 +1597,9 @@ mod tests {
             assert_eq!(st.last_led_cfg, Some(led_cfg));
             assert_eq!(st.last_button_cfg, Some(btn_cfg));
             assert_eq!(st.last_ble_action, Some(BleControlAction::EnterPairing60s));
+            assert_eq!(st.sent_rich.len(), 2);
+            assert_eq!(st.sent_rich[0], (EzRichTarget::Direct([0xAA; 6]), rich_payload));
+            assert_eq!(st.sent_rich[1], (EzRichTarget::Channel(0), reply_payload));
             assert!(st.powered_off);
         }
     }
@@ -1446,6 +1629,23 @@ mod tests {
             // Vendor commands are cleanly rejected
             let err = client.get_status().await.expect_err("vendor blocked");
             assert!(matches!(err, ClientError::UnsupportedInStandardMode));
+
+            // get_peer_caps degrades gracefully to empty list on standard MeshCore
+            let caps = client
+                .get_peer_caps()
+                .await
+                .expect("get_peer_caps graceful fallback");
+            assert!(caps.is_empty());
+
+            // send_rich is blocked on standard MeshCore
+            let rich_err = client
+                .send_rich(
+                    EzRichTarget::Channel(0),
+                    EzRichPayload::reaction_add(1, "👍"),
+                )
+                .await
+                .expect_err("send_rich blocked in standard mode");
+            assert!(matches!(rich_err, ClientError::UnsupportedInStandardMode));
         }
     }
 

@@ -41,6 +41,13 @@ protected:
     void addToOfflineQueue(const uint8_t frame[], int len) override;
     int getFromOfflineQueue(uint8_t frame[]) override;
 
+    // MeshCore RX overrides for peer caps & Rich Messaging (0xEA)
+    void onAdvertRecv(mesh::Packet* packet, const mesh::Identity& id, uint32_t timestamp,
+                      const uint8_t* app_data, size_t app_data_len) override;
+    void onGroupDataRecv(mesh::Packet* packet, uint8_t type, const mesh::GroupChannel& channel,
+                         uint8_t* data, size_t len) override;
+    void onContactResponse(const ContactInfo& contact, const uint8_t* data, uint8_t len) override;
+
     // ez_proto::CommandHandler implementation
     ez_proto::Caps get_caps() override;
     ez_proto::Status get_status() override;
@@ -50,11 +57,17 @@ protected:
     bool ble_control(ez_proto::BleControlAction action) override;
     bool schedule_dfu(uint8_t mode) override;
     bool schedule_power_off() override;
+    size_t get_peer_caps_response(uint8_t* out, size_t out_cap) override;
+    uint8_t send_rich_channel(uint8_t ch_idx, const uint8_t* rich, size_t rich_len) override;
+    uint8_t send_rich_direct(const uint8_t peer_prefix[6], const uint8_t* rich, size_t rich_len) override;
 
 private:
     static constexpr uint32_t DEFERRED_ACTION_DELAY_MS = 150;
 
+    mesh::Packet* createEzSelfAdvert();
+
     EzQueue                   ez_queue_;
+    ez_proto::EzPeerCapsTable peer_caps_;
     EzPower*                  power_           = nullptr;
     EzLeds*                   leds_            = nullptr;
     EzDualTransportInterface* arbiter_         = nullptr;

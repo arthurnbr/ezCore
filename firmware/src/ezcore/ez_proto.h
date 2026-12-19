@@ -11,10 +11,12 @@ static constexpr uint8_t RESP_ERR = 0x01;
 
 // Standard / vendor error codes
 static constexpr uint8_t ERR_UNSUPPORTED_CMD = 0x01;
+static constexpr uint8_t ERR_NOT_FOUND       = 0x02;
+static constexpr uint8_t ERR_TABLE_FULL      = 0x03;
 static constexpr uint8_t ERR_ILLEGAL_ARG     = 0x04;
 static constexpr uint8_t ERR_EZ_LOW_BATT     = 0x10;
 
-// ezCORE vendor command opcodes (0xE0..0xE7)
+// ezCORE vendor command opcodes (0xE0..0xE9)
 static constexpr uint8_t CMD_EZ_GET_CAPS          = 0xE0;
 static constexpr uint8_t CMD_EZ_GET_STATUS        = 0xE1;
 static constexpr uint8_t CMD_EZ_SET_POWER_PROFILE = 0xE2;
@@ -23,10 +25,29 @@ static constexpr uint8_t CMD_EZ_SET_BUTTON_CONFIG = 0xE4;
 static constexpr uint8_t CMD_EZ_BLE_CONTROL       = 0xE5;
 static constexpr uint8_t CMD_EZ_ENTER_DFU         = 0xE6;
 static constexpr uint8_t CMD_EZ_POWER_OFF         = 0xE7;
+static constexpr uint8_t EZ_CMD_GET_PEER_CAPS     = 0xE8;
+static constexpr uint8_t EZ_CMD_SEND_RICH         = 0xE9;
 
 // ezCORE vendor response / push opcodes
 static constexpr uint8_t RESP_EZ_PREFIX   = 0xE0;
+static constexpr uint8_t EZ_PUSH_RICH     = 0xEA;
 static constexpr uint8_t PUSH_EZ_EVENT    = 0xEF;
+
+// Peer capability advertisement (MeshCore ADVERT _extra1 / _extra2)
+static constexpr uint16_t EZ_ADVERT_MAGIC      = 0x455A; // "EZ"
+static constexpr uint16_t EZ_CAP_RICH_REPLY    = 0x0001;
+static constexpr uint16_t EZ_CAP_REACTIONS     = 0x0002;
+static constexpr uint16_t EZ_CAP_RICH_META     = 0x0004;
+static constexpr uint16_t EZ_DEFAULT_PEER_CAPS = 0x1103; // Traveler V1: hw=1, ver=1, REPLY|REACTIONS
+static constexpr uint16_t EZ_DEVKIT_PEER_CAPS  = 0x2103; // DevKit V1:   hw=2, ver=1, REPLY|REACTIONS
+
+// Compact Rich Payload v1 (EZR1) framing constants
+static constexpr uint8_t EZ_RICH_MAGIC_0     = 0x45; // 'E'
+static constexpr uint8_t EZ_RICH_MAGIC_1     = 0x5A; // 'Z'
+static constexpr uint8_t EZ_RICH_VERSION     = 1;
+static constexpr size_t  EZ_RICH_HEADER_LEN  = 8;
+static constexpr size_t  EZ_RICH_MAX_PAYLOAD = 32;
+static constexpr size_t  EZ_RICH_MAX_LEN     = EZ_RICH_HEADER_LEN + EZ_RICH_MAX_PAYLOAD;
 
 // USB CDC framing markers (identical to MeshCore Companion)
 static constexpr uint8_t USB_FRAME_HOST_TO_TAG = 0x3C; // '<'
@@ -141,6 +162,59 @@ public:
     // Called only after battery safety check has passed
     virtual bool schedule_dfu(uint8_t mode) = 0;
     virtual bool schedule_power_off() = 0;
+
+    // Rich messaging & peer capabilities (0xE8, 0xE9)
+    virtual size_t get_peer_caps_response(uint8_t* out, size_t out_cap) {
+        (void)out;
+        (void)out_cap;
+        return 0;
+    }
+    virtual uint8_t send_rich_channel(uint8_t ch_idx, const uint8_t* rich, size_t rich_len) {
+        (void)ch_idx;
+        (void)rich;
+        (void)rich_len;
+        return ERR_UNSUPPORTED_CMD;
+    }
+    virtual uint8_t send_rich_direct(const uint8_t peer_prefix[6], const uint8_t* rich, size_t rich_len) {
+        (void)peer_prefix;
+        (void)rich;
+        (void)rich_len;
+        return ERR_UNSUPPORTED_CMD;
+    }
+};
+
+// Deterministic 32-bit message ID: IEEE 802.3 CRC32 over
+//   sender_prefix[0..6] || timestamp_le[4] || text[0..text_len]
+uint32_t ez_compute_msg_id_32(const uint8_t sender_prefix[6], uint32_t timestamp,
+                              const char* text, size_t text_len);
+
+// Strict validation of an unpadded EZR1 rich payload buffer.
+bool ez_is_rich_payload(const uint8_t* data, size_t len);
+
+// Extracts the exact EZR1 payload length from a possibly zero-padded AES-decrypted
+// LoRa buffer. Returns 0 if not a valid EZR1 payload.
+size_t ez_extract_rich_payload_len(const uint8_t* data, size_t len);
+
+// Fixed-capacity table mapping 6-byte peer pubkey prefix -> 16-bit ezCORE peer caps.
+struct EzPeerCapsTable {
+    static constexpr size_t CAPACITY = 64;
+
+    struct Entry {
+        uint8_t  prefix[6];
+        uint16_t caps;
+    };
+
+    Entry  entries[CAPACITY]{};
+    size_t count_ = 0;
+
+    size_t count() const { return count_; }
+    void clear() { count_ = 0; }
+
+    void upsert(const uint8_t prefix[6], uint16_t caps);
+    uint16_t find(const uint8_t prefix[6]) const;
+
+    // Encodes [0xE8, count, (prefix[6], caps_le[2]) * count] fitting within max_len.
+    size_t encode_response(uint8_t* out, size_t max_len) const;
 };
 
 // Returns true if opcode is in the ezCORE vendor range 0xE0..0xEF.

@@ -1,7 +1,8 @@
 use ezcore_proto::{
     ActiveTransport, BattAndStorage, BleControlAction, ButtonConfig, DfuMode, EzCapabilities,
-    EzCommand, EzEvent, EzFeatures, EzStatus, FrameDirection, HardwareRev, IncomingFrame,
-    LedConfig, MeshCoreCommand, MeshCoreErrCode, PowerFlags, PowerProfile, SentAck,
+    EzCommand, EzEvent, EzFeatures, EzPeerCaps, EzPeerCapsEntry, EzResponse, EzRichPayload,
+    EzRichPush, EzRichTarget, EzStatus, FrameDirection, HardwareRev, IncomingFrame, LedConfig,
+    MeshCoreCommand, MeshCoreErrCode, PowerFlags, PowerProfile, SentAck, compute_msg_id_32,
     decode_usb_frame, encode_usb_frame,
 };
 use serde_json::Value;
@@ -44,7 +45,7 @@ fn verify_usb_frame_vectors() {
 #[test]
 fn verify_ez_command_vectors() {
     let root = load_vectors();
-    let cases: [(&str, EzCommand); 9] = [
+    let cases: [(&str, EzCommand); 12] = [
         ("get_caps", EzCommand::GetCaps),
         ("get_status", EzCommand::GetStatus),
         (
@@ -85,6 +86,21 @@ fn verify_ez_command_vectors() {
             },
         ),
         ("power_off", EzCommand::PowerOff),
+        ("get_peer_caps", EzCommand::GetPeerCaps),
+        (
+            "send_rich_channel_reaction",
+            EzCommand::SendRich {
+                target: EzRichTarget::Channel(0),
+                payload: EzRichPayload::reaction_add(0x4C92_1090, "👍"),
+            },
+        ),
+        (
+            "send_rich_direct_reply",
+            EzCommand::SendRich {
+                target: EzRichTarget::Direct([0x11, 0x22, 0x33, 0x44, 0x55, 0x66]),
+                payload: EzRichPayload::reply_link(0x4C92_1090, 0x1234_5678),
+            },
+        ),
     ];
 
     for (name, cmd) in cases {
@@ -235,5 +251,82 @@ fn verify_meshcore_vectors() {
     assert_eq!(
         IncomingFrame::from_bytes(&err_bytes).expect("parse err"),
         IncomingFrame::Err(MeshCoreErrCode::EzLowBattery)
+    );
+}
+
+#[test]
+fn verify_msg_id_32_and_rich_vectors() {
+    let root = load_vectors();
+
+    let id_v = find_vec(&root, "msg_id_32", "hello_ezcore");
+    let prefix_bytes =
+        hex::decode(id_v["sender_prefix_hex"].as_str().expect("prefix_hex")).expect("hex");
+    let prefix: [u8; 6] = prefix_bytes.try_into().expect("6-byte prefix");
+    let ts = id_v["timestamp"].as_u64().expect("ts") as u32;
+    let text = id_v["text"].as_str().expect("text");
+    let expected_id = id_v["msg_id_32"].as_u64().expect("msg_id_32") as u32;
+    assert_eq!(compute_msg_id_32(&prefix, ts, text), expected_id);
+
+    let react_v = find_vec(&root, "ez_rich_payloads", "reaction_add_thumbs_up");
+    let react_hex = hex::decode(react_v["hex"].as_str().expect("hex")).expect("hex");
+    let react = EzRichPayload::reaction_add(expected_id, "👍");
+    assert_eq!(react.encode(), react_hex);
+    let react_dec = EzRichPayload::decode(&react_hex).expect("decode react");
+    assert_eq!(react_dec, react);
+    assert_eq!(react_dec.emoji_str(), Some("👍"));
+
+    let reply_v = find_vec(&root, "ez_rich_payloads", "reply_link");
+    let reply_hex = hex::decode(reply_v["hex"].as_str().expect("hex")).expect("hex");
+    let reply = EzRichPayload::reply_link(expected_id, 0x1234_5678);
+    assert_eq!(reply.encode(), reply_hex);
+    let reply_dec = EzRichPayload::decode(&reply_hex).expect("decode reply");
+    assert_eq!(reply_dec, reply);
+    assert_eq!(reply_dec.reply_msg_id(), Some(0x1234_5678));
+
+    let peer_caps_v = find_vec(&root, "ez_rich_responses", "peer_caps_two_nodes");
+    let peer_caps_bytes =
+        hex::decode(peer_caps_v["payload_hex"].as_str().expect("hex")).expect("hex");
+    let expected_peer_caps = EzResponse::PeerCaps(vec![
+        EzPeerCapsEntry {
+            pub_key_prefix: [0xA1, 0xB2, 0xC3, 0xD4, 0xE5, 0xF6],
+            caps: EzPeerCaps::TRAVELER_V1,
+        },
+        EzPeerCapsEntry {
+            pub_key_prefix: [0x11, 0x22, 0x33, 0x44, 0x55, 0x66],
+            caps: EzPeerCaps::new(true, true, true, 1, 2),
+        },
+    ]);
+    assert_eq!(expected_peer_caps.to_bytes(), peer_caps_bytes);
+    assert_eq!(
+        EzResponse::from_bytes(&peer_caps_bytes).expect("decode peer caps"),
+        expected_peer_caps
+    );
+
+    let push_ch_v = find_vec(&root, "ez_rich_responses", "push_rich_channel_reaction");
+    let push_ch_bytes =
+        hex::decode(push_ch_v["payload_hex"].as_str().expect("hex")).expect("hex");
+    let expected_push_ch = EzResponse::PushRich(EzRichPush {
+        target: EzRichTarget::Channel(0),
+        sender_prefix: [0xA1, 0xB2, 0xC3, 0xD4, 0xE5, 0xF6],
+        payload: react,
+    });
+    assert_eq!(expected_push_ch.to_bytes(), push_ch_bytes);
+    assert_eq!(
+        EzResponse::from_bytes(&push_ch_bytes).expect("decode push ch"),
+        expected_push_ch
+    );
+
+    let push_dm_v = find_vec(&root, "ez_rich_responses", "push_rich_direct_reply");
+    let push_dm_bytes =
+        hex::decode(push_dm_v["payload_hex"].as_str().expect("hex")).expect("hex");
+    let expected_push_dm = EzResponse::PushRich(EzRichPush {
+        target: EzRichTarget::Direct([0x11, 0x22, 0x33, 0x44, 0x55, 0x66]),
+        sender_prefix: [0xA1, 0xB2, 0xC3, 0xD4, 0xE5, 0xF6],
+        payload: reply,
+    });
+    assert_eq!(expected_push_dm.to_bytes(), push_dm_bytes);
+    assert_eq!(
+        EzResponse::from_bytes(&push_dm_bytes).expect("decode push dm"),
+        expected_push_dm
     );
 }

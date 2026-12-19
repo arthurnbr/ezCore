@@ -160,6 +160,26 @@ export interface ButtonConfig {
   tripleClick: ButtonAction;
 }
 
+export interface EzPeerCaps {
+  richReply: boolean;
+  reactions: boolean;
+  richMeta: boolean;
+  richProtoVer: number;
+  hwFamily: "traveler" | "devkit" | "other";
+}
+
+export type RichKind = "reaction_add" | "reaction_remove" | "reply_link";
+
+export interface RichReceivedEvent {
+  targetKind: "direct" | "channel";
+  conversationId: string;
+  senderPrefix: string;
+  kind: RichKind;
+  targetMsgId: number;
+  emoji?: string;
+  replyMsgId?: number;
+}
+
 export interface Contact {
   id: string;
   name: string;
@@ -172,6 +192,7 @@ export interface Contact {
   nodeType: "companion" | "repeater" | "room";
   lat?: number;
   lon?: number;
+  ezCoreCaps?: EzPeerCaps;
 }
 
 export interface Channel {

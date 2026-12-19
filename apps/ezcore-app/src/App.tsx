@@ -1,12 +1,13 @@
 import { AppShell } from "@/components/AppShell";
 import { CommandPalette } from "@/components/CommandPalette";
-import { bridge, isTauriRuntime } from "@/lib/bridge";
+import { bridge, computeMsgId32, isTauriRuntime } from "@/lib/bridge";
 import { EZ_EASE, pageVariants } from "@/lib/motion";
 import type {
   AdvertMode,
   AppSection,
   BleControlAction,
   ButtonConfig,
+  ChatMessage,
   DeviceSettingsTab,
   DeviceSnapshot,
   DiscoveredDevice,
@@ -25,6 +26,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 interface ToastNotice {
   id: number;
   text: string;
+}
+
+function messageId32(msg: ChatMessage, nodePubKeyHex: string): number {
+  const senderPrefix =
+    msg.senderPubKeyPrefix ?? (msg.outgoing ? nodePubKeyHex.slice(0, 12) : msg.conversationId);
+  return computeMsgId32(senderPrefix, msg.timestampMs, msg.text);
 }
 
 export function App() {
@@ -186,6 +193,53 @@ export function App() {
           notify("Bouton pressé sur ton ezCORE Traveler.");
         }
       },
+      onRichReceived: (ev) => {
+        setSnapshot((prev) => {
+          if (!prev) return prev;
+          const nodeKey = prev.node.publicKeyHex;
+
+          if (ev.kind === "reaction_add" || ev.kind === "reaction_remove") {
+            const emoji = ev.emoji;
+            if (!emoji) return prev;
+            let changed = false;
+            const messages = prev.messages.map((m) => {
+              if (messageId32(m, nodeKey) !== ev.targetMsgId) return m;
+              const current = m.reactions ?? [];
+              if (ev.kind === "reaction_add") {
+                if (current.includes(emoji)) return m;
+                changed = true;
+                return { ...m, reactions: [...current, emoji] };
+              }
+              if (!current.includes(emoji)) return m;
+              changed = true;
+              return { ...m, reactions: current.filter((e) => e !== emoji) };
+            });
+            return changed ? { ...prev, messages } : prev;
+          }
+
+          if (ev.kind === "reply_link" && ev.replyMsgId !== undefined) {
+            const targetMsg = prev.messages.find((m) => messageId32(m, nodeKey) === ev.targetMsgId);
+            if (!targetMsg) return prev;
+            const preview = targetMsg.text.replace(/\s+/g, " ").trim().slice(0, 110);
+            const sender = targetMsg.outgoing ? "Toi" : targetMsg.senderName;
+            let changed = false;
+            const messages = prev.messages.map((m) => {
+              if (messageId32(m, nodeKey) !== ev.replyMsgId) return m;
+              if (m.replyToId === targetMsg.id) return m;
+              changed = true;
+              return {
+                ...m,
+                replyToId: targetMsg.id,
+                replyToPreview: preview,
+                replyToSender: sender,
+              };
+            });
+            return changed ? { ...prev, messages } : prev;
+          }
+
+          return prev;
+        });
+      },
     });
 
     return () => {
@@ -316,19 +370,42 @@ export function App() {
     text: string,
     replyTo?: { id: string; preview: string; sender: string },
   ) => {
+    const contact = snapshot?.contacts.find((c) => c.id === contactId);
+    const supportsRichReply = Boolean(contact?.ezCoreCaps?.richReply);
+    const effectiveReply = supportsRichReply ? replyTo : undefined;
+
     const sent = await bridge.sendDirectMessage(contactId, text);
-    const enriched = replyTo
+    const enriched = effectiveReply
       ? {
           ...sent,
-          replyToId: replyTo.id,
-          replyToPreview: replyTo.preview,
-          replyToSender: replyTo.sender,
+          replyToId: effectiveReply.id,
+          replyToPreview: effectiveReply.preview,
+          replyToSender: effectiveReply.sender,
         }
       : sent;
     setSnapshot((prev) => {
       if (!prev) return prev;
       return { ...prev, messages: [...prev.messages, enriched] };
     });
+
+    if (effectiveReply && snapshot) {
+      const targetMsg = snapshot.messages.find((m) => m.id === effectiveReply.id);
+      if (targetMsg) {
+        const targetMsgId = messageId32(targetMsg, snapshot.node.publicKeyHex);
+        const replyMsgId = messageId32(sent, snapshot.node.publicKeyHex);
+        void bridge
+          .sendRichPayload({
+            targetKind: "direct",
+            targetId: contactId,
+            kind: "reply_link",
+            targetMsgId,
+            replyMsgId,
+          })
+          .catch(() => {
+            // Non-fatal: the text message itself was already sent
+          });
+      }
+    }
   };
 
   const handleSendChannel = async (
@@ -349,7 +426,68 @@ export function App() {
       if (!prev) return prev;
       return { ...prev, messages: [...prev.messages, enriched] };
     });
+
+    if (replyTo && snapshot) {
+      const targetMsg = snapshot.messages.find((m) => m.id === replyTo.id);
+      if (targetMsg) {
+        const targetMsgId = messageId32(targetMsg, snapshot.node.publicKeyHex);
+        const replyMsgId = messageId32(sent, snapshot.node.publicKeyHex);
+        void bridge
+          .sendRichPayload({
+            targetKind: "channel",
+            targetId: `channel-${channelIndex}`,
+            kind: "reply_link",
+            targetMsgId,
+            replyMsgId,
+          })
+          .catch(() => {
+            // Non-fatal: the channel text message was already sent
+          });
+      }
+    }
   };
+
+  const handleToggleReaction = useCallback(
+    async (
+      conversationId: string,
+      conversationKind: "direct" | "channel",
+      targetMsg: ChatMessage,
+      emoji: string,
+      added: boolean,
+    ) => {
+      if (!snapshot) return;
+      setSnapshot((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          messages: prev.messages.map((m) => {
+            if (m.id !== targetMsg.id) return m;
+            const current = m.reactions ?? [];
+            const next = added
+              ? current.includes(emoji)
+                ? current
+                : [...current, emoji]
+              : current.filter((e) => e !== emoji);
+            return { ...m, reactions: next };
+          }),
+        };
+      });
+
+      const targetMsgId = messageId32(targetMsg, snapshot.node.publicKeyHex);
+      try {
+        await bridge.sendRichPayload({
+          targetKind: conversationKind,
+          targetId: conversationId,
+          kind: added ? "reaction_add" : "reaction_remove",
+          targetMsgId,
+          emoji,
+        });
+      } catch {
+        // Keep optimistic UI state on transient radio error
+      }
+    },
+    [snapshot],
+  );
 
   const handleSendAdvert = async (mode: AdvertMode) => {
     await bridge.sendSelfAdvert(mode);
@@ -523,6 +661,7 @@ export function App() {
                         onRefreshNetwork={handleRefreshNetwork}
                         onSendDirect={handleSendDirect}
                         onSendChannel={handleSendChannel}
+                        onToggleReaction={handleToggleReaction}
                         onMarkConversationRead={handleMarkConversationRead}
                         onOpenCommandPalette={() => setPaletteOpen(true)}
                       />

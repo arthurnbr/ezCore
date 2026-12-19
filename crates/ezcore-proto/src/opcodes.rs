@@ -113,6 +113,12 @@ pub enum EzOpcode {
     BleControl = 0xE5,
     EnterDfu = 0xE6,
     PowerOff = 0xE7,
+    /// Query known ezCORE peer capability bitmasks (`0xE8`).
+    GetPeerCaps = 0xE8,
+    /// Send a compact `EZR1` rich messaging payload (`0xE9`).
+    SendRich = 0xE9,
+    /// Asynchronous rich messaging push from firmware to host (`0xEA`).
+    PushRich = 0xEA,
     /// Asynchronous event pushed by the tag (Tag -> Host).
     PushEvent = 0xEF,
 }
@@ -130,6 +136,9 @@ impl TryFrom<u8> for EzOpcode {
             0xE5 => Ok(Self::BleControl),
             0xE6 => Ok(Self::EnterDfu),
             0xE7 => Ok(Self::PowerOff),
+            0xE8 => Ok(Self::GetPeerCaps),
+            0xE9 => Ok(Self::SendRich),
+            0xEA => Ok(Self::PushRich),
             0xEF => Ok(Self::PushEvent),
             other => Err(other),
         }

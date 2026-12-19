@@ -10,8 +10,8 @@ use ezcore_core::{
     scan_usb_devices, touch_1200_baud,
 };
 use ezcore_proto::{
-    BleControlAction, ButtonConfig, DfuMode, EzEvent, EzFeatures, EzStatus, HardwareRev, LedConfig,
-    PowerProfile,
+    BleControlAction, ButtonConfig, DfuMode, EzEvent, EzFeatures, EzPeerCaps, EzRichKind,
+    EzRichPayload, EzRichTarget, EzStatus, HardwareRev, LedConfig, PowerProfile,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -24,6 +24,7 @@ const EV_MESSAGE_RECEIVED: &str = "ezcore://message-received";
 const EV_DELIVERY_CONFIRMED: &str = "ezcore://delivery-confirmed";
 const EV_OTA_PROGRESS: &str = "ezcore://ota-progress";
 const EV_EZ_EVENT: &str = "ezcore://ez-event";
+const EV_RICH_RECEIVED: &str = "ezcore://rich_received";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -125,6 +126,16 @@ struct ButtonConfigDto {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+struct EzPeerCapsDto {
+    rich_reply: bool,
+    reactions: bool,
+    rich_meta: bool,
+    rich_proto_ver: u8,
+    hw_family: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct ContactDto {
     id: String,
     name: String,
@@ -137,6 +148,7 @@ struct ContactDto {
     node_type: String,
     lat: Option<f64>,
     lon: Option<f64>,
+    ez_core_caps: Option<EzPeerCapsDto>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -231,6 +243,18 @@ struct EzPushEventDto {
     kind: String,
     arg: u8,
     timestamp_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RichReceivedDto {
+    target_kind: String,
+    conversation_id: String,
+    sender_prefix: String,
+    kind: String,
+    target_msg_id: u32,
+    emoji: Option<String>,
+    reply_msg_id: Option<u32>,
 }
 
 struct SessionRuntime {
@@ -374,6 +398,21 @@ fn ota_progress_to_dto(p: &OtaProgress) -> OtaProgressDto {
     }
 }
 
+fn peer_caps_to_dto(caps: EzPeerCaps) -> EzPeerCapsDto {
+    let hw_family = match caps.hw_family() {
+        1 => "traveler",
+        2 => "devkit",
+        _ => "other",
+    };
+    EzPeerCapsDto {
+        rich_reply: caps.supports_rich_reply(),
+        reactions: caps.supports_reactions(),
+        rich_meta: caps.supports_rich_meta(),
+        rich_proto_ver: caps.rich_proto_ver(),
+        hw_family: hw_family.into(),
+    }
+}
+
 fn action_to_code(action: &str) -> u8 {
     match action {
         "send_advert" => 1,
@@ -477,14 +516,16 @@ async fn build_snapshot(state: &AppState) -> DeviceSnapshotDto {
         .contacts
         .iter()
         .map(|c| {
+            let prefix = c.pub_key_prefix();
             let key_hex = hex::encode(c.pub_key);
             let node_type = match c.contact_type {
                 2 => "repeater",
                 3 => "room",
                 _ => "companion",
             };
+            let ez_core_caps = snap.peer_caps.get(&prefix).copied().map(peer_caps_to_dto);
             ContactDto {
-                id: hex::encode(c.pub_key_prefix()),
+                id: hex::encode(prefix),
                 name: c.name.clone(),
                 public_key_hex: key_hex,
                 last_seen_sec: now_secs.saturating_sub(c.last_advert_timestamp),
@@ -499,6 +540,7 @@ async fn build_snapshot(state: &AppState) -> DeviceSnapshotDto {
                 node_type: node_type.into(),
                 lat: (c.lat_e6 != 0).then(|| f64::from(c.lat_e6) / 1_000_000.0),
                 lon: (c.lon_e6 != 0).then(|| f64::from(c.lon_e6) / 1_000_000.0),
+                ez_core_caps,
             }
         })
         .collect();
@@ -876,6 +918,64 @@ async fn send_channel_message(
     };
     rt.messages.push(dto.clone());
     Ok(dto)
+}
+
+#[tauri::command]
+async fn send_rich_payload(
+    state: State<'_, AppState>,
+    target_kind: String,
+    target_id: String,
+    kind: String,
+    target_msg_id: u32,
+    emoji: Option<String>,
+    reply_msg_id: Option<u32>,
+) -> Result<(), String> {
+    let target = match target_kind.as_str() {
+        "channel" => {
+            let idx_str = target_id.strip_prefix("channel-").unwrap_or(&target_id);
+            let ch_idx = idx_str
+                .parse::<u8>()
+                .map_err(|_| format!("Index de canal invalide : {target_id}"))?;
+            EzRichTarget::Channel(ch_idx)
+        }
+        "direct" => {
+            let raw = hex::decode(&target_id).map_err(|_| "Clé contact invalide".to_string())?;
+            if raw.len() < 6 {
+                return Err("Préfixe de clé publique trop court (6 octets requis)".into());
+            }
+            let mut prefix = [0u8; 6];
+            prefix.copy_from_slice(&raw[..6]);
+            EzRichTarget::Direct(prefix)
+        }
+        _ => return Err(format!("Type de cible rich inconnu : {target_kind}")),
+    };
+
+    let payload = match kind.as_str() {
+        "reaction_add" => {
+            let e = emoji
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| "Emoji manquant pour reaction_add".to_string())?;
+            EzRichPayload::reaction_add(target_msg_id, &e)
+        }
+        "reaction_remove" => {
+            let e = emoji
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| "Emoji manquant pour reaction_remove".to_string())?;
+            EzRichPayload::reaction_remove(target_msg_id, &e)
+        }
+        "reply_link" => {
+            let reply_id =
+                reply_msg_id.ok_or_else(|| "reply_msg_id manquant pour reply_link".to_string())?;
+            EzRichPayload::reply_link(target_msg_id, reply_id)
+        }
+        _ => return Err(format!("Type de payload rich inconnu : {kind}")),
+    };
+
+    state
+        .client
+        .send_rich(target, payload)
+        .await
+        .map_err(|e| format!("Envoi rich échoué : {e}"))
 }
 
 #[tauri::command]
@@ -1299,6 +1399,29 @@ fn spawn_event_bridge(
                         },
                     );
                 }
+                ClientEvent::RichReceived(push) => {
+                    let (target_kind, conversation_id) = match push.target {
+                        EzRichTarget::Channel(ch) => ("channel", format!("channel-{ch}")),
+                        EzRichTarget::Direct(prefix) => ("direct", hex::encode(prefix)),
+                    };
+                    let kind = match push.payload.kind {
+                        EzRichKind::ReactionAdd => "reaction_add",
+                        EzRichKind::ReactionRemove => "reaction_remove",
+                        EzRichKind::ReplyLink => "reply_link",
+                    };
+                    let _ = app.emit(
+                        EV_RICH_RECEIVED,
+                        RichReceivedDto {
+                            target_kind: target_kind.into(),
+                            conversation_id,
+                            sender_prefix: hex::encode(push.sender_prefix),
+                            kind: kind.into(),
+                            target_msg_id: push.payload.target_msg_id,
+                            emoji: push.payload.emoji_str().map(ToOwned::to_owned),
+                            reply_msg_id: push.payload.reply_msg_id(),
+                        },
+                    );
+                }
                 ClientEvent::OtaProgress(p) => {
                     let _ = app.emit(EV_OTA_PROGRESS, ota_progress_to_dto(&p));
                 }
@@ -1432,6 +1555,7 @@ pub fn run() {
             sync_messages,
             send_direct_message,
             send_channel_message,
+            send_rich_payload,
             send_self_advert,
             set_advert_name,
             set_radio_params,

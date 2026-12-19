@@ -15,6 +15,99 @@ static inline void put_u32_le(uint8_t* dst, uint32_t v) {
     dst[3] = (uint8_t)((v >> 24) & 0xFFu);
 }
 
+static uint32_t crc32_update(uint32_t crc, const uint8_t* data, size_t len) {
+    for (size_t i = 0; i < len; ++i) {
+        crc ^= (uint32_t)data[i];
+        for (int b = 0; b < 8; ++b) {
+            uint32_t mask = (uint32_t)(-(int32_t)(crc & 1u));
+            crc = (crc >> 1) ^ (0xEDB88320u & mask);
+        }
+    }
+    return crc;
+}
+
+uint32_t ez_compute_msg_id_32(const uint8_t sender_prefix[6], uint32_t timestamp,
+                              const char* text, size_t text_len) {
+    uint32_t crc = 0xFFFFFFFFu;
+    if (sender_prefix) {
+        crc = crc32_update(crc, sender_prefix, 6);
+    }
+    uint8_t ts_le[4];
+    put_u32_le(ts_le, timestamp);
+    crc = crc32_update(crc, ts_le, 4);
+    if (text && text_len > 0) {
+        crc = crc32_update(crc, reinterpret_cast<const uint8_t*>(text), text_len);
+    }
+    return crc ^ 0xFFFFFFFFu;
+}
+
+bool ez_is_rich_payload(const uint8_t* data, size_t len) {
+    if (!data || len < EZ_RICH_HEADER_LEN) return false;
+    if (data[0] != EZ_RICH_MAGIC_0 || data[1] != EZ_RICH_MAGIC_1) return false;
+    if ((data[2] >> 4) != EZ_RICH_VERSION) return false;
+    const uint8_t payload_len = data[7];
+    if (payload_len > EZ_RICH_MAX_PAYLOAD) return false;
+    return (size_t)(EZ_RICH_HEADER_LEN + payload_len) == len;
+}
+
+size_t ez_extract_rich_payload_len(const uint8_t* data, size_t len) {
+    if (!data || len < EZ_RICH_HEADER_LEN) return 0;
+    const uint8_t payload_len = data[7];
+    if (payload_len > EZ_RICH_MAX_PAYLOAD) return 0;
+    const size_t rich_len = EZ_RICH_HEADER_LEN + (size_t)payload_len;
+    if (rich_len > len) return 0;
+    if (!ez_is_rich_payload(data, rich_len)) return 0;
+    // Allow zero-padding appended by AES block cipher decryption
+    for (size_t i = rich_len; i < len; ++i) {
+        if (data[i] != 0) return 0;
+    }
+    return rich_len;
+}
+
+void EzPeerCapsTable::upsert(const uint8_t prefix[6], uint16_t caps) {
+    if (!prefix) return;
+    for (size_t i = 0; i < count_; ++i) {
+        if (memcmp(entries[i].prefix, prefix, 6) == 0) {
+            entries[i].caps = caps;
+            return;
+        }
+    }
+    if (count_ >= CAPACITY) {
+        // Evict oldest entry (index 0) to keep newest 64 peers
+        memmove(&entries[0], &entries[1], (CAPACITY - 1) * sizeof(Entry));
+        count_ = CAPACITY - 1;
+    }
+    memcpy(entries[count_].prefix, prefix, 6);
+    entries[count_].caps = caps;
+    ++count_;
+}
+
+uint16_t EzPeerCapsTable::find(const uint8_t prefix[6]) const {
+    if (!prefix) return 0;
+    for (size_t i = 0; i < count_; ++i) {
+        if (memcmp(entries[i].prefix, prefix, 6) == 0) {
+            return entries[i].caps;
+        }
+    }
+    return 0;
+}
+
+size_t EzPeerCapsTable::encode_response(uint8_t* out, size_t max_len) const {
+    if (!out || max_len < 2) return 0;
+    const size_t max_entries = (max_len - 2) / 8;
+    const size_t n = (count_ < max_entries) ? count_ : max_entries;
+    out[0] = EZ_CMD_GET_PEER_CAPS;
+    out[1] = (uint8_t)n;
+    size_t pos = 2;
+    for (size_t i = 0; i < n; ++i) {
+        memcpy(&out[pos], entries[i].prefix, 6);
+        pos += 6;
+        put_u16_le(&out[pos], entries[i].caps);
+        pos += 2;
+    }
+    return pos;
+}
+
 size_t encode_resp_ok(uint8_t* out, size_t out_cap) {
     if (!out || out_cap < 1) return 0;
     out[0] = RESP_OK;
@@ -176,6 +269,36 @@ size_t dispatch_command(const uint8_t* req, size_t req_len,
             bool ok = handler.schedule_power_off();
             return ok ? encode_resp_ok(out, out_cap)
                       : encode_resp_err(ERR_ILLEGAL_ARG, out, out_cap);
+        }
+
+        case EZ_CMD_GET_PEER_CAPS: {
+            size_t n = handler.get_peer_caps_response(out, out_cap);
+            return n > 0 ? n : encode_resp_err(ERR_UNSUPPORTED_CMD, out, out_cap);
+        }
+
+        case EZ_CMD_SEND_RICH: {
+            if (req_len < 2) {
+                return encode_resp_err(ERR_ILLEGAL_ARG, out, out_cap);
+            }
+            const uint8_t target_kind = req[1];
+            uint8_t err = ERR_ILLEGAL_ARG;
+            if (target_kind == 0) {
+                // Channel: [0xE9, 0, ch_idx, rich_bytes...]
+                if (req_len < 3 + EZ_RICH_HEADER_LEN || !ez_is_rich_payload(&req[3], req_len - 3)) {
+                    return encode_resp_err(ERR_ILLEGAL_ARG, out, out_cap);
+                }
+                err = handler.send_rich_channel(req[2], &req[3], req_len - 3);
+            } else if (target_kind == 1) {
+                // Direct: [0xE9, 1, peer_prefix[6], rich_bytes...]
+                if (req_len < 8 + EZ_RICH_HEADER_LEN || !ez_is_rich_payload(&req[8], req_len - 8)) {
+                    return encode_resp_err(ERR_ILLEGAL_ARG, out, out_cap);
+                }
+                err = handler.send_rich_direct(&req[2], &req[8], req_len - 8);
+            } else {
+                return encode_resp_err(ERR_ILLEGAL_ARG, out, out_cap);
+            }
+            return (err == RESP_OK) ? encode_resp_ok(out, out_cap)
+                                    : encode_resp_err(err, out, out_cap);
         }
 
         default:

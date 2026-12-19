@@ -22,8 +22,11 @@ pub use meshcore::{
 };
 pub use opcodes::{EzOpcode, MeshCoreCmd, MeshCoreErrCode, MeshCoreResp};
 pub use types::{
-    ActiveTransport, BleControlAction, ButtonConfig, DfuMode, EzCapabilities, EzCommand, EzEvent,
-    EzFeatures, EzStatus, HardwareRev, LedConfig, PowerFlags, PowerProfile, ProtoError,
+    ActiveTransport, BleControlAction, ButtonConfig, DfuMode, EZ_ADVERT_MAGIC, EZ_CAP_REACTIONS,
+    EZ_CAP_RICH_META, EZ_CAP_RICH_REPLY, EZ_RICH_MAGIC, EZ_RICH_MAX_DATA_LEN, EZ_RICH_PROTO_VER,
+    EzCapabilities, EzCommand, EzEvent, EzFeatures, EzPeerCaps, EzPeerCapsEntry, EzResponse,
+    EzRichKind, EzRichPayload, EzRichPush, EzRichTarget, EzStatus, HardwareRev, LedConfig,
+    PowerFlags, PowerProfile, ProtoError, compute_msg_id_32,
 };
 
 /// Maximum payload length in a single MeshCore / ezCORE frame.

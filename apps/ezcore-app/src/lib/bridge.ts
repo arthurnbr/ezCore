@@ -17,6 +17,8 @@ import type {
   OtaProgressEvent,
   OtaTransport,
   PowerProfile,
+  RichKind,
+  RichReceivedEvent,
 } from "./types";
 
 export const TAURI_EVENTS = {
@@ -26,6 +28,7 @@ export const TAURI_EVENTS = {
   DELIVERY_CONFIRMED: "ezcore://delivery-confirmed",
   OTA_PROGRESS: "ezcore://ota-progress",
   EZ_EVENT: "ezcore://ez-event",
+  RICH_RECEIVED: "ezcore://rich_received",
 } as const;
 
 export interface BridgeEventListeners {
@@ -35,6 +38,7 @@ export interface BridgeEventListeners {
   onDeliveryConfirmed?: (event: DeliveryConfirmedEvent) => void;
   onOtaProgress?: (event: OtaProgressEvent) => void;
   onEzEvent?: (event: EzPushEvent) => void;
+  onRichReceived?: (event: RichReceivedEvent) => void;
 }
 
 export function isTauriRuntime(): boolean {
@@ -43,6 +47,58 @@ export function isTauriRuntime(): boolean {
 
 export function utf8ByteLength(text: string): number {
   return new TextEncoder().encode(text).length;
+}
+
+const CRC32_POLY = 0xedb88320;
+
+function crc32Update(crcInit: number, bytes: Uint8Array): number {
+  let crc = crcInit;
+  for (let i = 0; i < bytes.length; i += 1) {
+    crc ^= bytes[i] ?? 0;
+    for (let bit = 0; bit < 8; bit += 1) {
+      if ((crc & 1) !== 0) {
+        crc = (crc >>> 1) ^ CRC32_POLY;
+      } else {
+        crc = crc >>> 1;
+      }
+    }
+  }
+  return crc;
+}
+
+/**
+ * Compute deterministic 32-bit message identifier (`msg_id_32`) matching
+ * `ezcore_proto::compute_msg_id_32` byte-for-byte:
+ * IEEE 802.3 CRC32 over `sender_prefix[0..6] || timestamp_u32_le || utf8_text_bytes`.
+ */
+export function computeMsgId32(
+  senderPubKeyPrefixHex: string,
+  timestampMs: number,
+  text: string,
+): number {
+  const prefix = new Uint8Array(6);
+  const cleanHex = senderPubKeyPrefixHex.replace(/[^0-9a-fA-F]/g, "");
+  for (let i = 0; i < 6; i += 1) {
+    const pair = cleanHex.slice(i * 2, i * 2 + 2);
+    if (pair.length === 2) {
+      prefix[i] = Number.parseInt(pair, 16);
+    }
+  }
+
+  const tsSec = Math.floor(timestampMs / 1000) >>> 0;
+  const tsBytes = new Uint8Array(4);
+  tsBytes[0] = tsSec & 0xff;
+  tsBytes[1] = (tsSec >>> 8) & 0xff;
+  tsBytes[2] = (tsSec >>> 16) & 0xff;
+  tsBytes[3] = (tsSec >>> 24) & 0xff;
+
+  const textBytes = new TextEncoder().encode(text);
+
+  let crc = 0xffffffff;
+  crc = crc32Update(crc, prefix);
+  crc = crc32Update(crc, tsBytes);
+  crc = crc32Update(crc, textBytes);
+  return (crc ^ 0xffffffff) >>> 0;
 }
 
 export function truncatePubKey(hex: string): string {
@@ -98,6 +154,9 @@ class EzCoreBridge {
       onEzEvent: (ev) => {
         for (const l of this.listeners) l.onEzEvent?.(ev);
       },
+      onRichReceived: (ev) => {
+        for (const l of this.listeners) l.onRichReceived?.(ev);
+      },
     });
   }
 
@@ -147,6 +206,10 @@ class EzCoreBridge {
         listen<EzPushEvent>(TAURI_EVENTS.EZ_EVENT, (e) => {
           if (this.demoMode) return;
           for (const l of this.listeners) l.onEzEvent?.(e.payload);
+        }),
+        listen<RichReceivedEvent>(TAURI_EVENTS.RICH_RECEIVED, (e) => {
+          if (this.demoMode) return;
+          for (const l of this.listeners) l.onRichReceived?.(e.payload);
         }),
       ]);
       this.tauriUnsubscribers.push(...unsubs);
@@ -201,6 +264,20 @@ class EzCoreBridge {
   public async sendChannelMessage(channelIndex: number, text: string): Promise<ChatMessage> {
     if (this.demoMode) return this.simulator.sendChannelMessage(channelIndex, text);
     return this.invokeTauri<ChatMessage>("send_channel_message", { channelIndex, text });
+  }
+
+  public async sendRichPayload(params: {
+    targetKind: "direct" | "channel";
+    targetId: string;
+    kind: RichKind;
+    targetMsgId: number;
+    emoji?: string;
+    replyMsgId?: number;
+  }): Promise<void> {
+    if (this.demoMode) {
+      return this.simulator.sendRichPayload(params);
+    }
+    await this.invokeTauri<void>("send_rich_payload", params);
   }
 
   public async sendSelfAdvert(mode: AdvertMode): Promise<void> {

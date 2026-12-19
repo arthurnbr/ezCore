@@ -63,6 +63,18 @@
     {
       "name": "power_off",
       "hex": "e7"
+    },
+    {
+      "name": "get_peer_caps",
+      "hex": "e8"
+    },
+    {
+      "name": "send_rich_channel_reaction",
+      "hex": "e90000455a119010924c04f09f918d"
+    },
+    {
+      "name": "send_rich_direct_reply",
+      "hex": "e901112233445566455a139010924c0478563412"
     }
   ],
   "ez_responses": [
@@ -143,6 +155,48 @@
     {
       "name": "resp_err_low_batt",
       "payload_hex": "0110"
+    }
+  ],
+  "msg_id_32": [
+    {
+      "name": "hello_ezcore",
+      "sender_prefix_hex": "a1b2c3d4e5f6",
+      "timestamp": 1700000000,
+      "text": "Hello ezCORE!",
+      "msg_id_32": 1284640912,
+      "msg_id_hex": "4c921090"
+    }
+  ],
+  "ez_rich_payloads": [
+    {
+      "name": "reaction_add_thumbs_up",
+      "version": 1,
+      "kind": 1,
+      "target_msg_id": 1284640912,
+      "emoji": "👍",
+      "hex": "455a119010924c04f09f918d"
+    },
+    {
+      "name": "reply_link",
+      "version": 1,
+      "kind": 3,
+      "target_msg_id": 1284640912,
+      "reply_msg_id": 305419896,
+      "hex": "455a139010924c0478563412"
+    }
+  ],
+  "ez_rich_responses": [
+    {
+      "name": "peer_caps_two_nodes",
+      "payload_hex": "e802a1b2c3d4e5f603111122334455660721"
+    },
+    {
+      "name": "push_rich_channel_reaction",
+      "payload_hex": "ea0000a1b2c3d4e5f6455a119010924c04f09f918d"
+    },
+    {
+      "name": "push_rich_direct_reply",
+      "payload_hex": "ea01112233445566a1b2c3d4e5f6455a139010924c0478563412"
     }
   ]
 }

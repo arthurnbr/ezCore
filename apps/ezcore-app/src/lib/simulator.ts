@@ -15,6 +15,8 @@ import type {
   OtaProgressEvent,
   OtaTransport,
   PowerProfile,
+  RichKind,
+  RichReceivedEvent,
 } from "./types";
 
 export interface SimulatorEventHandlers {
@@ -24,6 +26,7 @@ export interface SimulatorEventHandlers {
   onDeliveryConfirmed: (event: DeliveryConfirmedEvent) => void;
   onOtaProgress: (event: OtaProgressEvent) => void;
   onEzEvent: (event: EzPushEvent) => void;
+  onRichReceived: (event: RichReceivedEvent) => void;
 }
 
 const NOW = () => Date.now();
@@ -179,6 +182,13 @@ function createInitialSnapshot(device: DiscoveredDevice): DeviceSnapshot {
         nodeType: "companion",
         lat: 45.1462,
         lon: 5.6388,
+        ezCoreCaps: {
+          richReply: true,
+          reactions: true,
+          richMeta: false,
+          richProtoVer: 1,
+          hwFamily: "traveler",
+        },
       },
       {
         id: "contact-camille",
@@ -192,6 +202,13 @@ function createInitialSnapshot(device: DiscoveredDevice): DeviceSnapshot {
         nodeType: "companion",
         lat: 45.2148,
         lon: 5.7582,
+        ezCoreCaps: {
+          richReply: true,
+          reactions: true,
+          richMeta: false,
+          richProtoVer: 1,
+          hwFamily: "traveler",
+        },
       },
       {
         id: "contact-malo",
@@ -451,6 +468,31 @@ export class HardwareSimulator {
       }
     }, 320);
     return { ...msg };
+  }
+
+  public async sendRichPayload(params: {
+    targetKind: "direct" | "channel";
+    targetId: string;
+    kind: RichKind;
+    targetMsgId: number;
+    emoji?: string;
+    replyMsgId?: number;
+  }): Promise<void> {
+    if (!this.snapshot) throw new Error("Aucun tag connecté.");
+    await this.delay(90);
+    if (!this.snapshot) return;
+
+    // En mode démo, confirme proprement les liens de réponse sans dupliquer les auto-réactions
+    if (params.kind === "reply_link" && params.replyMsgId !== undefined) {
+      this.handlers?.onRichReceived({
+        targetKind: params.targetKind,
+        conversationId: params.targetId,
+        senderPrefix: this.snapshot.node.publicKeyHex.slice(0, 12),
+        kind: "reply_link",
+        targetMsgId: params.targetMsgId,
+        replyMsgId: params.replyMsgId,
+      });
+    }
   }
 
   public async sendSelfAdvert(_mode: AdvertMode): Promise<void> {
