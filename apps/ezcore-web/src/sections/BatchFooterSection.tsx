@@ -398,23 +398,23 @@ export function BatchFooterSection({ simulatedOffline, onToggleOffline }: BatchF
                 {[
                   {
                     title: "Dépôt GitHub ezCore",
-                    path: "github.com/arthurnbr/ezCore",
-                    href: "https://github.com/arthurnbr/ezCore",
+                    path: "github.com/22wap/ezCore",
+                    href: "https://github.com/22wap/ezCore",
                   },
                   {
                     title: "Gerbers & BOM JLCPCB",
                     path: "hardware/fab/jlc/",
-                    href: "https://github.com/arthurnbr/ezCore/tree/main/hardware/fab/jlc",
+                    href: "https://github.com/22wap/ezCore/tree/main/hardware/fab/jlc",
                   },
                   {
                     title: "Boîtier PA12 MJF (CadQuery / STEP)",
                     path: "hardware/enclosure_alt/",
-                    href: "https://github.com/arthurnbr/ezCore/tree/main/hardware/enclosure_alt",
+                    href: "https://github.com/22wap/ezCore/tree/main/hardware/enclosure_alt",
                   },
                   {
                     title: "Firmware MeshCore (nRF52840 + SX1262)",
                     path: "firmware/",
-                    href: "https://github.com/arthurnbr/ezCore/tree/main/firmware",
+                    href: "https://github.com/22wap/ezCore/tree/main/firmware",
                   },
                 ].map((link) => (
                   <a
@@ -465,7 +465,7 @@ export function BatchFooterSection({ simulatedOffline, onToggleOffline }: BatchF
             </button>
 
             <a
-              href="https://github.com/arthurnbr/ezCore"
+              href="https://github.com/22wap/ezCore"
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-2 px-3 py-1.5 rounded-md border border-ardoise font-mono text-[11px] text-cendre hover:text-givre hover:border-cendre/50 transition-colors"

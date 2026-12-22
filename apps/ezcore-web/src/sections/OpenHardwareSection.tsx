@@ -681,7 +681,7 @@ export function OpenHardwareSection() {
               </button>
               {(!hasWebSerial || !hasWebBluetooth) && (
                 <a
-                  href="https://github.com/arthurnbr/ezCore/tree/main/apps/ezcore-app"
+                  href="https://github.com/22wap/ezCore/tree/main/apps/ezcore-app"
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-1.5 text-xs font-mono text-cendre hover:text-givre transition-colors ml-auto"

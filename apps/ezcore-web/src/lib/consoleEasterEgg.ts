@@ -13,7 +13,7 @@ export function printConsoleEasterEgg(): void {
     "  CASE   : PA12 MJF · 43.0 × 52.5 × 9.96 mm",
     "",
     "  Tu inspectes le DOM ? Les schémas KiCad 10 et le code CadQuery",
-    "  sont encore plus propres -> https://github.com/arthurnbr/ezCore",
+    "  sont encore plus propres -> https://github.com/22wap/ezCore",
     "",
   ].join("\n");
 
